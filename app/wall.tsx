@@ -27,7 +27,8 @@ const paperColors = [{id:"linen",label:"米白"},{id:"butter",label:"浅黄"},{i
 const now = () => Date.now();
 function today() {return new Intl.DateTimeFormat("zh-CN",{month:"long",day:"numeric",weekday:"long"}).format(new Date());}
 
-export default function Wall() {
+export default function Wall({accountControls,onUnauthorized}:{accountControls?:ReactNode;onUnauthorized?:()=>void}={}) {
+  const unauthorizedRef=useRef(onUnauthorized);unauthorizedRef.current=onUnauthorized;
   const [items,setItems]=useState<SavedItem[]>([]);
   const itemsRef=useRef(items); itemsRef.current=items;
   const [loaded,setLoaded]=useState(false);
@@ -66,6 +67,7 @@ export default function Wall() {
     try {
       if(!quiet) setSync("loading");
       const response=await fetch(ITEMS_URL,{cache:"no-store"});
+      if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录");}
       const data=await response.json() as {items:SavedItem[];error?:string};
       if(!response.ok)throw new Error(data.error || "无法读取墙面");
       if(seq!==readSeq.current || pendingRef.current.size || gesture.current)return;
@@ -98,6 +100,7 @@ export default function Wall() {
     try {
       const previous=itemsRef.current.find(i=>i.id===item.id);
       const response=await fetch(ITEMS_URL,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({item,revision:revision ?? previous?.revision ?? 0})});
+      if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录，本次操作尚未保存");}
       const data=await response.json() as {item:SavedItem;error?:string};
       if(!response.ok){conflict=response.status===409;throw new Error(data.error || "保存失败，请重试");}
       const current=itemsRef.current,found=current.some(i=>i.id===item.id),next=found?current.map(i=>i.id===item.id?data.item:i):[...current,data.item];itemsRef.current=next;setItems(next);
@@ -317,7 +320,7 @@ export default function Wall() {
   const recent=items.find(i=>i.kind==="layout");
   const statusText=sync==="loading"?"正在打开墙面":sync==="saving"?"正在保存":sync==="error"?"连接中断":"已同步";
   return <div className="app-shell">
-    <header className="topbar"><a className="brand" href={import.meta.env.BASE_URL||"/"} aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="brand-divider"/><span className="room-label">我的事项墙</span><div className="topbar-right"><span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span><button className="quiet-button archive-button" onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button><button className="primary add-paper" onClick={newPaper} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button></div></header>
+    <header className="topbar"><a className="brand" href={import.meta.env.BASE_URL||"/"} aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="brand-divider"/><span className="room-label">我的事项墙</span><div className="topbar-right"><span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span>{accountControls}<button className="quiet-button archive-button" onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button><button className="primary add-paper" onClick={newPaper} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button></div></header>
     <main ref={viewport} className={`wall-viewport ${dragging?"is-panning":""} ${wallPanMode?"wall-pan-mode":""}`} aria-label="事项墙，可在空白处拖动" onPointerDownCapture={captureViewportDown} onPointerMoveCapture={touchMove} onPointerUpCapture={touchEnd} onPointerCancelCapture={touchEnd} onClickCapture={e=>{if(Date.now()<suppressClickUntil.current){e.preventDefault();e.stopPropagation();}}} onPointerDown={e=>startPan(e)} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan}>
       <div className="wall-grain"/>
       <div ref={plane} className="wall-plane" style={{transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`}}>

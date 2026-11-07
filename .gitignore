@@ -44,3 +44,31 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Local operation and handover notes can contain account or infrastructure details.
+/PROJECT_STATE.md
+/docs/*
+!/docs/public/
+/deploy/backup-plan.json
+/deploy/cos-backup-writer-policy.template.json
+/deploy/ses-send-only-policy.json
+**/outputs/
+**/local-secrets.json
+**/ses-credentials.json
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.db
+*.sqlite*
+*.dump
+*.bak
+*.apk
+*.aab
+*.exe
+*.msi
+*.zip
+*.tar.gz
+__pycache__/
