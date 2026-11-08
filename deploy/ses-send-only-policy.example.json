@@ -1,0 +1,13 @@
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": ["ses:SendEmail"],
+      "resource": ["*"],
+      "condition": {
+        "ip_equal": {"qcs:ip": ["192.0.2.1/32"]}
+      }
+    }
+  ]
+}

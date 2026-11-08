@@ -7,7 +7,7 @@ import {betterAuth,type BetterAuthOptions} from "better-auth";
 import {getMigrations} from "better-auth/db/migration";
 import {fromNodeHeaders} from "better-auth/node";
 import {saveSchema} from "../lib/wall-model.ts";
-import {localMailbox} from "./local-mail.ts";
+import {accountMail} from "./account-mail.ts";
 
 const baseURL=process.env.ACCOUNTS_URL||"http://127.0.0.1:5180";
 const origin=new URL(baseURL).origin;
@@ -16,15 +16,15 @@ if(!secret||secret.length<32||!process.env.DATABASE_URL)throw new Error("Account
 // This milestone is a local-only account preview. Production needs a reviewed
 // mail/verification policy, deployment migrations and HTTPS before opening.
 if(process.env.NODE_ENV==="production")throw new Error("This account preview is not yet approved for public production deployment.");
-const mail=localMailbox(baseURL);
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:8,connectionTimeoutMillis:5000,query_timeout:10000});
+const mail=await accountMail(baseURL,pool,secret);
 const authOptions:BetterAuthOptions={
   appName:"纸上",baseURL,secret,database:pool,trustedOrigins:[origin],
   emailAndPassword:{enabled:true,minPasswordLength:10,maxPasswordLength:128,requireEmailVerification:true,autoSignIn:false,
     resetPasswordTokenExpiresIn:1800,revokeSessionsOnPasswordReset:true,
-    sendResetPassword:async({user,url})=>{mail.capture("reset",user.email,url);}},
+    sendResetPassword:async({user,url})=>{await mail.send("reset",user.email,url);}},
   emailVerification:{sendOnSignUp:true,sendOnSignIn:false,autoSignInAfterVerification:false,expiresIn:1800,
-    sendVerificationEmail:async({user,url})=>{mail.capture("verify",user.email,url);}},
+    sendVerificationEmail:async({user,url})=>{await mail.send("verify",user.email,url);}},
   user:{deleteUser:{enabled:true}},
   session:{expiresIn:60*60*24*30,updateAge:60*60*24},
   rateLimit:{enabled:true,storage:"database",window:60,max:100,customRules:{
@@ -105,7 +105,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!result.rowCount){json(res,409,{error:"内容已更新或不属于当前账号，请刷新后重试。"});return;}
     json(res,200,{item:{...item,revision:result.rows[0].revision,updatedAt}});return;
   }
-  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:"local-account-preview",emailMode:"local-preview",emailVerificationRequired:true});return;}
+  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:"local-account-preview",emailMode:mail.mode,emailVerificationRequired:true});return;}
   if(url.pathname.startsWith("/api/")){json(res,404,{error:"接口不存在"});return;}
   if(!["GET","HEAD"].includes(method)){json(res,405,{error:"不支持此请求方式"});return;}
   let pathname;try{pathname=decodeURIComponent(url.pathname);}catch{json(res,400,{error:"路径无效"});return;}

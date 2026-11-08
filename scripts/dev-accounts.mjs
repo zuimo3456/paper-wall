@@ -38,7 +38,7 @@ try{
   const build=spawn(process.execPath,["node_modules/vite/bin/vite.js","build","--config","vite.accounts.config.ts"],{stdio:"inherit",windowsHide:true});
   const result=await new Promise((resolve,reject)=>{build.on("exit",resolve);build.on("error",reject);});if(result!==0)throw new Error("Account preview build failed");
   const databaseURL=`postgresql://paper_preview:${encodeURIComponent(keys.password)}@127.0.0.1:${port}/paper_accounts`;
-  child=spawn(process.execPath,["accounts-server/server.ts"],{stdio:"inherit",windowsHide:true,env:{...process.env,NODE_ENV:"development",DATABASE_URL:databaseURL,BETTER_AUTH_SECRET:keys.secret,ACCOUNTS_URL:"http://127.0.0.1:5180",ACCOUNTS_LOCAL_MAIL_DIR:mailDir,ACCOUNTS_LOCAL_MAIL_KEY:keys.mailPreviewKey}});
+  child=spawn(process.execPath,["accounts-server/server.ts"],{stdio:"inherit",windowsHide:true,env:{...process.env,NODE_ENV:"development",ACCOUNTS_MAIL_MODE:"local-preview",DATABASE_URL:databaseURL,BETTER_AUTH_SECRET:keys.secret,ACCOUNTS_URL:"http://127.0.0.1:5180",ACCOUNTS_LOCAL_MAIL_DIR:mailDir,ACCOUNTS_LOCAL_MAIL_KEY:keys.mailPreviewKey}});
   writeFileSync(resolve(data,"running.json"),JSON.stringify({launcherPid:process.pid,serverPid:child.pid,databasePid:postgresProcess.pid,origin:"http://127.0.0.1:5180",mailPreviewURL,startedAt:new Date().toISOString()}));
   child.on("error",error=>{console.error(error.message);void stop().then(()=>process.exit(1));});
   child.on("exit",code=>void stop().then(()=>process.exit(code||0)));
