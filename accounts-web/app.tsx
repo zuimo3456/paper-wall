@@ -70,10 +70,10 @@ function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise
       setSent("");
       if(emailOnly){
         await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:`${location.origin}/account/reset`}:{callbackURL:`${location.origin}/account/verified`})});
-        setSent(mode==="forgot"?"如果这个邮箱已注册，你会收到重设密码的邮件。链接30分钟内有效。":"如果这个邮箱需要验证，你会收到验证邮件。链接30分钟内有效。");
+        setSent(mode==="forgot"?"如果这个邮箱已注册，重设密码邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。":"如果这个邮箱需要验证，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。");
       }else if(register){
         await request("sign-up/email",{email:email.trim(),password,name:name.trim(),callbackURL:`${location.origin}/account/verified`});
-        setPassword("");setMode("verify");setSent("如果这个邮箱可以注册，你会收到验证邮件。验证后再登录，即可打开自己的墙。");
+        setPassword("");setMode("verify");setSent("如果这个邮箱可以注册，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到；验证后再回来登录。");
       }else{await request("sign-in/email",{email:email.trim(),password,rememberMe:true});setPassword("");await onSignedIn();}
     }catch(e){if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");setPassword("");}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
     finally{submitting.current=false;setBusy(false);}
@@ -84,6 +84,7 @@ function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise
       <p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p>
       <h2 id="account-title">{register?"拥有自己的墙":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"打开我的墙"}</h2>
       <p className="account-description">{register?"从一张空白的纸开始。":mode==="forgot"?"重设密码，继续熟悉的计划。":mode==="verify"?"让这面墙，确实属于你。":"熟悉的计划，等你回来继续。"}</p>
+      <p className="account-local-mail-note">本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</p>
       <div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>
       {connectionError?<div className="account-error" role="alert">{connectionError}<button type="button" onClick={retry}>重新连接</button></div>:null}
       {notice&&mode==="login"?<p className="account-notice" role="status">{notice}</p>:null}
