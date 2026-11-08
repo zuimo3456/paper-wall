@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {writeFileSync,mkdirSync} from 'node:fs';
+import {registerVerified} from './account-test-client.mjs';
 const base=process.env.ACCOUNTS_TEST_URL||'http://127.0.0.1:5180';
 if(!/^http:\/\/(127\.0\.0\.1|localhost):5180$/.test(base))throw new Error('Account tests only run on the named local preview.');
 const health=await(await fetch(base+'/healthz')).json();assert.equal(health.mode,'local-account-preview');
@@ -17,8 +18,8 @@ const emailA=`qa-a-${stamp}@example.invalid`,emailB=`qa-b-${stamp}@example.inval
 let idA,idB;
 await check('anonymous read cannot reveal records',async()=>{const r=await request('/api/items');assert.equal(r.status,401);assert.equal(r.data.items,undefined);});
 await check('anonymous write is rejected',async()=>assert.equal((await request('/api/items',{method:'PUT',body:{}})).status,401));
-await check('register A with a real server-side session',async()=>{const r=await request('/api/auth/sign-up/email',{method:'POST',body:{name:'验收A',email:emailA,password},cookies:a});assert.equal(r.status,200,JSON.stringify(r.data));idA=r.data.user.id;assert.ok(a.size);assert.ok(r.headers.getSetCookie().some(c=>/httponly/i.test(c)));});
-await check('register B as a distinct account',async()=>{const r=await request('/api/auth/sign-up/email',{method:'POST',body:{name:'验收B',email:emailB,password},cookies:b});assert.equal(r.status,200,JSON.stringify(r.data));idB=r.data.user.id;assert.notEqual(idA,idB);});
+await check('register and verify A with a real server-side session',async()=>{const r=await registerVerified(emailA,'验收A',password,a);idA=r.data.user.id;assert.ok(a.size);assert.ok(r.headers.getSetCookie().some(c=>/httponly/i.test(c)));});
+await check('register and verify B as a distinct account',async()=>{const r=await registerVerified(emailB,'验收B',password,b);idB=r.data.user.id;assert.notEqual(idA,idB);});
 await check('both new walls are empty',async()=>{for(const cookies of [a,b])assert.deepEqual((await request('/api/items',{cookies})).data.items,[]);});
 const todo={id:randomUUID(),kind:'todo',title:'仅A可见的验收事项',note:'synthetic QA data',createdAt:Date.now(),archivedAt:null};
 await check('A can save an item',async()=>{const r=await request('/api/items',{method:'PUT',cookies:a,body:{item:todo,revision:0}});assert.equal(r.status,200);assert.equal(r.data.item.revision,1);});
@@ -33,7 +34,7 @@ await check('simultaneous writes from two A sessions cannot silently overwrite',
 await check('foreign-origin cookie writes are rejected',async()=>assert.equal((await request('/api/items',{method:'PUT',cookies:a,origin:'https://untrusted.example',body:{item:todo,revision:2}})).status,403));
 await check('origin-free cookie writes are rejected',async()=>assert.equal((await request('/api/items',{method:'PUT',cookies:a,origin:'',body:{item:todo,revision:2}})).status,403));
 await check('incorrect password yields no session',async()=>{const c=jar(),r=await request('/api/auth/sign-in/email',{method:'POST',cookies:c,body:{email:emailA,password:password+'wrong'}});assert.equal(r.status,401);assert.equal((await request('/api/items',{cookies:c})).status,401);});
-await check('duplicate registration cannot take over the account',async()=>{const c=jar();const r=await request('/api/auth/sign-up/email',{method:'POST',cookies:c,body:{name:'Duplicate',email:emailA,password:password+'other'}});assert.ok([400,422].includes(r.status));assert.equal((await request('/api/items',{cookies:c})).status,401);});
+await check('duplicate registration cannot take over the account',async()=>{const c=jar();const r=await request('/api/auth/sign-up/email',{method:'POST',cookies:c,body:{name:'Duplicate',email:emailA,password:password+'other'}});assert.ok([200,400,422].includes(r.status));assert.equal((await request('/api/items',{cookies:c})).status,401);});
 await check('sign-out revokes this session but keeps the other device signed in',async()=>{assert.equal((await request('/api/auth/sign-out',{method:'POST',body:{},cookies:a})).status,200);assert.equal((await request('/api/items',{cookies:a})).status,401);assert.equal((await request('/api/items',{cookies:a2})).status,200);});
 await check('payload limit is enforced',async()=>assert.equal((await request('/api/items',{method:'PUT',cookies:a2,body:{large:'x'.repeat(25000)}})).status,413));
 await check('account details persist in get-session',async()=>assert.equal((await request('/api/auth/get-session',{cookies:a2})).data.user.id,idA));

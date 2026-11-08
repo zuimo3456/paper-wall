@@ -14,6 +14,13 @@ const eslintConfig = defineConfig([
     "work/**",
   ]),
   {
+    files: ["accounts-web/**/*.{ts,tsx}"],
+    rules: {
+      // This is a standalone Vite entry with no Next router or provider.
+      "@next/next/no-html-link-for-pages": "off",
+    },
+  },
+  {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],
     rules: {
       // These files are vendored verbatim from shadcn@4.17.0. Keep the

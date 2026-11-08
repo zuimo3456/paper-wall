@@ -1,6 +1,6 @@
-import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from "react";
 import Wall from "../app/wall";
-type User={id:string;name:string;email:string};
+type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
 const messages:Record<string,string>={
   INVALID_EMAIL_OR_PASSWORD:"邮箱或密码不正确，请再核对一下。",
@@ -8,31 +8,41 @@ const messages:Record<string,string>={
   USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL:"这个邮箱已经注册过，可以直接登录。",
   PASSWORD_TOO_SHORT:"密码至少需要 10 个字符。",PASSWORD_TOO_LONG:"密码最多 128 个字符。",
   INVALID_EMAIL:"请填写有效的邮箱地址。",TOO_MANY_REQUESTS:"操作有点频繁，请稍等片刻再试。",
+  EMAIL_NOT_VERIFIED:"请先验证邮箱，再回来登录。",
+  INVALID_TOKEN:"链接已失效或过期，请重新发送邮件。",TOKEN_EXPIRED:"链接已过期，请重新发送邮件。",
+  INVALID_PASSWORD:"当前密码不正确，请重新填写。",DELETE_CONFIRMATION_REQUIRED:"请填写当前密码，并输入“注销”确认。",
 };
+class AuthError extends Error{constructor(public code:string,message:string){super(message);}}
 async function request(path:string,body?:unknown){
   const response=await fetch(`/api/auth/${path}`,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
   const data=await response.json() as AuthResponse;
-  if(!response.ok)throw new Error(messages[data?.code||""]||(response.status===429?messages.TOO_MANY_REQUESTS:"暂时无法完成，请检查输入后重试。"));
+  if(!response.ok)throw new AuthError(data?.code||"",messages[data?.code||""]||(response.status===429?messages.TOO_MANY_REQUESTS:"暂时无法完成，请检查输入后重试。"));
   return data;
 }
 export default function AccountsApp(){
   const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState("");
   const [leaving,setLeaving]=useState(false),[accountNotice,setAccountNotice]=useState("");
+  const [settings,setSettings]=useState(false);
+  const [link,setLink]=useState(()=>{const url=new URL(window.location.href);return {reset:url.pathname==="/account/reset",token:url.searchParams.get("token")||"",error:url.searchParams.has("error"),verified:url.pathname==="/account/verified"};});
   const sequence=useRef(0),channel=useRef<BroadcastChannel|null>(null);
   const refresh=useCallback(async()=>{
     const current=++sequence.current;
-    try{const data=await request("get-session");if(current!==sequence.current)return;setUser(data?.user??null);setError("");}
-    catch{if(current!==sequence.current)return;setUser(null);setError("暂时连接不到本机服务，请确认内测服务仍在运行。再试一次即可。");}
+    try{const data=await request("get-session");if(current!==sequence.current)return;setUser(data?.user?.emailVerified?data.user:null);setError("");if(data?.user&&!data.user.emailVerified)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");}
+    catch{if(current!==sequence.current)return;setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
     finally{if(current===sequence.current)setLoading(false);}
   },[]);
   const expired=useCallback(()=>{++sequence.current;setUser(null);setLoading(false);setAccountNotice("登录状态已失效，请重新登录。");},[]);
   useEffect(()=>{
-    void refresh();const visible=()=>{if(document.visibilityState==="visible")void refresh();};
+    if(window.location.search)window.history.replaceState(null,"",window.location.pathname);
+    let disposed=false;const invalidate=()=>{++sequence.current;};
+    queueMicrotask(()=>{if(!disposed)void refresh();});
+    const visible=()=>{if(document.visibilityState==="visible")void refresh();};
     window.addEventListener("focus",visible);document.addEventListener("visibilitychange",visible);
     if("BroadcastChannel" in window){const c=new BroadcastChannel("paper-account-session");channel.current=c;c.onmessage=()=>{++sequence.current;setUser(null);setLoading(true);void refresh();};}
-    return()=>{++sequence.current;window.removeEventListener("focus",visible);document.removeEventListener("visibilitychange",visible);channel.current?.close();channel.current=null;};
+    return()=>{disposed=true;invalidate();window.removeEventListener("focus",visible);document.removeEventListener("visibilitychange",visible);channel.current?.close();channel.current=null;};
   },[refresh]);
   async function signedIn(){setAccountNotice("");await refresh();channel.current?.postMessage("changed");}
+  function deleted(){++sequence.current;setUser(null);setSettings(false);setAccountNotice("账号已注销，墙上的事项已删除。");channel.current?.postMessage("changed");}
   async function signOut(){
     setLeaving(true);setAccountNotice("");
     try{await request("sign-out",{});++sequence.current;setUser(null);channel.current?.postMessage("changed");}
@@ -40,51 +50,76 @@ export default function AccountsApp(){
     finally{setLeaving(false);}
   }
   if(loading)return <main className="account-loading"><span className="loading-paper" aria-hidden="true"/><p role="status">正在打开你的墙…</p></main>;
+  if(link.reset)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
   if(user)return <div className="account-wall" data-account-id={user.id}>
-    <Wall key={user.id} onUnauthorized={expired} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
+    <Wall key={user.id} onUnauthorized={expired} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>setSettings(true)}>账号</button><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
+    {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted}/>:null}
     {accountNotice?<div className="account-message" role="alert">{accountNotice}</div>:null}
   </div>;
-  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice} retry={()=>void refresh()}/>;
+  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()}/>;
 }
 function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void}){
-  const [mode,setMode]=useState<"login"|"register">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
-  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false);
+  const [mode,setMode]=useState<"login"|"register"|"forgot"|"verify">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
+  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false),[sent,setSent]=useState("");
   const submitting=useRef(false),register=mode==="register";
-  function switchMode(next:typeof mode){if(busy)return;setMode(next);setPassword("");setError("");}
+  const emailOnly=mode==="forgot"||mode==="verify";
+  function switchMode(next:typeof mode){if(busy)return;setMode(next);setPassword("");setError("");setSent("");}
   async function submit(e:FormEvent){
     e.preventDefault();if(submitting.current)return;submitting.current=true;setBusy(true);setError("");
     try{
-      await request(register?"sign-up/email":"sign-in/email",{email:email.trim(),password,...(register?{name:name.trim()}:{}),rememberMe:true});
-      setPassword("");await onSignedIn();
-    }catch(e){setError(e instanceof TypeError?"连接暂时中断，请确认本机服务仍在运行。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
+      setSent("");
+      if(emailOnly){
+        await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:`${location.origin}/account/reset`}:{callbackURL:`${location.origin}/account/verified`})});
+        setSent(mode==="forgot"?"如果这个邮箱已注册，你会收到重设密码的邮件。链接30分钟内有效。":"如果这个邮箱需要验证，你会收到验证邮件。链接30分钟内有效。");
+      }else if(register){
+        await request("sign-up/email",{email:email.trim(),password,name:name.trim(),callbackURL:`${location.origin}/account/verified`});
+        setPassword("");setMode("verify");setSent("如果这个邮箱可以注册，你会收到验证邮件。验证后再登录，即可打开自己的墙。");
+      }else{await request("sign-in/email",{email:email.trim(),password,rememberMe:true});setPassword("");await onSignedIn();}
+    }catch(e){if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");setPassword("");}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
     finally{submitting.current=false;setBusy(false);}
   }
-  return <main className="account-page">
-    <header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">本机内测 · 01</span></header>
-    <section className="account-scene" aria-label="纸上介绍">
-      <p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p>
-      <h1>留一面墙，<br/>给正在发生的生活。</h1>
-      <p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p>
-      <div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div>
-    </section>
+  return <AccountFrame>
     <section className="account-card" aria-labelledby="account-title">
       <span className="account-tape" aria-hidden="true"/>
       <p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p>
-      <h2 id="account-title">{register?"拥有自己的墙":"打开我的墙"}</h2>
-      <p className="account-description">{register?"从一张空白的纸开始。":"熟悉的计划，等你回来继续。"}</p>
+      <h2 id="account-title">{register?"拥有自己的墙":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"打开我的墙"}</h2>
+      <p className="account-description">{register?"从一张空白的纸开始。":mode==="forgot"?"重设密码，继续熟悉的计划。":mode==="verify"?"让这面墙，确实属于你。":"熟悉的计划，等你回来继续。"}</p>
       <div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>
       {connectionError?<div className="account-error" role="alert">{connectionError}<button type="button" onClick={retry}>重新连接</button></div>:null}
-      {notice?<p className="account-notice" role="status">{notice}</p>:null}
+      {notice&&mode==="login"?<p className="account-notice" role="status">{notice}</p>:null}
+      {sent?<p className="account-notice" role="status">{sent}</p>:null}
       <form onSubmit={e=>void submit(e)}>
         {register?<label className="account-field"><span>怎么称呼你</span><input name="name" autoComplete="nickname" placeholder="你的昵称" value={name} onChange={e=>setName(e.target.value)} required maxLength={40} disabled={busy}/></label>:null}
         <label className="account-field"><span>邮箱</span><input name="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} disabled={busy}/></label>
-        <label className="account-field"><span>密码 {register?<small>至少 10 个字符</small>:null}</span><div className="account-password"><input name="password" type={showPassword?"text":"password"} autoComplete={register?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={register?10:1} maxLength={128} disabled={busy}/><button type="button" aria-label={showPassword?"隐藏密码":"显示密码"} aria-pressed={showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?"隐藏":"显示"}</button></div></label>
+        {!emailOnly?<label className="account-field"><span>密码 {register?<small>至少 10 个字符</small>:null}</span><div className="account-password"><input name="password" type={showPassword?"text":"password"} autoComplete={register?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={register?10:1} maxLength={128} disabled={busy}/><button type="button" aria-label={showPassword?"隐藏密码":"显示密码"} aria-pressed={showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?"隐藏":"显示"}</button></div></label>:null}
         {error?<p className="account-error" role="alert">{error}</p>:null}
-        <button className="account-submit primary" type="submit" disabled={busy||!!connectionError}>{busy?"正在打开…":register?"注册，贴下第一张纸":"登录，回到我的墙"}<span aria-hidden="true">↗</span></button>
+        <button className="account-submit primary" type="submit" disabled={busy||!!connectionError}>{busy?"正在处理…":register?"注册，验证我的邮箱":mode==="forgot"?"发送重设密码邮件":mode==="verify"?"重新发送验证邮件":"登录，回到我的墙"}<span aria-hidden="true">↗</span></button>
       </form>
+      <div className="account-help"><button type="button" disabled={busy} onClick={()=>switchMode(emailOnly?"login":"forgot")}>{emailOnly?"返回登录":"忘记密码？"}</button>{mode==="login"?<button type="button" disabled={busy} onClick={()=>switchMode("verify")}>验证邮箱</button>:null}</div>
       <p className="account-private">每个账号，都有各自的墙。</p>
-      <p className="account-preview-note">本轮仅核验账号与独立墙面，<br/>暂未开放邮件验证和找回密码。</p>
     </section>
-    <footer className="account-footer"><span>把生活，慢慢安排好。</span><span>纸上 · 私人事项墙</span></footer>
-  </main>;
+  </AccountFrame>;
+}
+
+function AccountFrame({children}:{children:ReactNode}){
+  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">本机内测 · 02</span></header>
+    <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p><h1>留一面墙，<br/>给正在发生的生活。</h1><p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span><span>纸上 · 私人事项墙</span></footer></main>;
+}
+
+function ResetPassword({token,onReturn}:{token:string;onReturn:(message:string)=>void}){
+  const [password,setPassword]=useState(""),[again,setAgain]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const submitting=useRef(false);
+  async function submit(event:FormEvent){event.preventDefault();if(submitting.current)return;if(password!==again){setError("两次填写的密码不一致。");return;}submitting.current=true;setBusy(true);setError("");
+    try{await request("reset-password",{token,newPassword:password});setPassword("");setAgain("");if("BroadcastChannel" in window){const channel=new BroadcastChannel("paper-account-session");channel.postMessage("changed");channel.close();}onReturn("密码已更新，所有设备已退出，请用新密码登录。");}
+    catch(e){setError(e instanceof Error?e.message:"暂时无法重设密码，请重试。");}finally{submitting.current=false;setBusy(false);}}
+  return <AccountFrame><section className="account-card" aria-labelledby="reset-title"><span className="account-tape" aria-hidden="true"/><p className="card-eyebrow">A FRESH START <span>✳</span></p><h2 id="reset-title">重设我的密码</h2><p className="account-description">墙上的计划会保留，只换一把钥匙。</p>{token?<form onSubmit={event=>void submit(event)}><label className="account-field"><span>新密码<small>至少10个字符</small></span><input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label><label className="account-field"><span>再填写一次</span><input type="password" autoComplete="new-password" value={again} onChange={e=>setAgain(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label>{error?<p className="account-error" role="alert">{error}</p>:null}<p className="account-description">更新后，所有设备都需要重新登录。</p><button type="submit" className="account-submit primary" disabled={busy}>{busy?"正在更新…":"保存新密码"}<span>↗</span></button></form>:<p className="account-error" role="alert">链接已失效或过期，请返回登录页重新发送找回密码邮件。</p>}<div className="account-help"><button type="button" disabled={busy} onClick={()=>onReturn("")}>返回登录</button></div></section></AccountFrame>;
+}
+
+function AccountSettings({user,onClose,onDeleted}:{user:User;onClose:()=>void;onDeleted:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null),submitting=useRef(false);
+  const [password,setPassword]=useState(""),[confirmation,setConfirmation]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  useEffect(()=>{const modal=dialog.current;modal?.showModal();return()=>modal?.close();},[]);
+  async function exportWall(){if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{const session=await request("get-session");if(session?.user?.id!==user.id||!session.user.emailVerified)throw new Error("暂时无法导出，请重新登录后再试。");const a=document.createElement("a");a.href="/api/export";a.download="paper-wall.json";document.body.appendChild(a);a.click();a.remove();setNotice("已发起下载，请确认文件已保存。");}catch(e){setError(e instanceof Error?e.message:"暂时无法导出。");}finally{submitting.current=false;setBusy(false);}}
+  async function remove(event:FormEvent){event.preventDefault();if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{await request("delete-user",{password,confirmation});setPassword("");onDeleted();}catch(e){setError(e instanceof Error?e.message:"暂时无法注销账号。");}finally{submitting.current=false;setBusy(false);}}
+  return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}<small>邮箱已验证</small></p><section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section><section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
 }

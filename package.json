@@ -12,6 +12,7 @@
     "build:portable": "node scripts/build-portable.mjs",
     "dev:accounts": "node scripts/dev-accounts.mjs",
     "test:accounts": "node scripts/verify-accounts.mjs",
+    "test:account-lifecycle": "node scripts/verify-account-lifecycle.mjs",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate"
