@@ -1,0 +1,10 @@
+{
+  "Rules": [
+    {
+      "ID": "paper-wall-v1-expire-after-30-days",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "paper-wall/v1/"},
+      "Expiration": {"Days": 30}
+    }
+  ]
+}

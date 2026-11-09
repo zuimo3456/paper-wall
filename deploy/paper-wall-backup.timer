@@ -1,0 +1,13 @@
+# Candidate only; UTC avoids depending on the server's timezone.
+# UTC 00/06/12/18:15 = Asia/Shanghai 08/14/20/02:15.
+[Unit]
+Description=Paper Wall backup every six hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:15:00 UTC
+RandomizedDelaySec=3min
+Persistent=true
+Unit=paper-wall-backup.service
+
+[Install]
+WantedBy=timers.target

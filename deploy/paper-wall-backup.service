@@ -1,0 +1,29 @@
+# Candidate only; no install/enable implied. The guarded worker is the next gate.
+[Unit]
+Description=Paper Wall encrypted backup and offsite copy
+After=postgresql.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+# Intentionally fails closed until the worker, encryption and offsite restore
+# have their own acceptance. Never enable this draft as a live backup job.
+ExecStart=/usr/bin/false
+TimeoutStartSec=20min
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/var/backups/paper-wall
+StandardOutput=journal
+StandardError=journal
