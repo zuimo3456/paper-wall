@@ -18,12 +18,12 @@ const allowed=[
 ];
 for(const file of allowed){const target=resolve(candidate,file);mkdirSync(dirname(target),{recursive:true});cpSync(resolve(file),target);}
 cpSync(resolve('outputs/accounts-preview/public'),resolve(candidate,'public'),{recursive:true});
-const rootPackage=JSON.parse(readFileSync('package.json','utf8'));
-const dependencies=Object.fromEntries(['better-auth','pg','tencentcloud-sdk-nodejs-ses','zod'].map(name=>[name,rootPackage.dependencies[name]]));
+const rootLock=JSON.parse(readFileSync('package-lock.json','utf8'));
+const dependencies=Object.fromEntries(['better-auth','pg','tencentcloud-sdk-nodejs-ses','zod'].map(name=>[name,rootLock.packages['node_modules/'+name]?.version]));
 if(Object.values(dependencies).some(value=>!/^\d+\.\d+\.\d+$/.test(value)))throw new Error('Candidate dependencies must use exact versions.');
 const pkg={name:'paper-wall-controlled-candidate',version:'0.1.0',private:true,type:'module',engines:{node:'>=24.0.0'},scripts:{start:'node accounts-server/server.ts'},dependencies};
 writeFileSync(resolve(candidate,'package.json'),JSON.stringify(pkg,null,2)+'\n');
-const lock=JSON.parse(readFileSync('package-lock.json','utf8'));lock.name=pkg.name;lock.version=pkg.version;lock.packages['']={name:pkg.name,version:pkg.version,dependencies,engines:pkg.engines};
+const lock=structuredClone(rootLock);lock.name=pkg.name;lock.version=pkg.version;lock.packages['']={name:pkg.name,version:pkg.version,dependencies,engines:pkg.engines};
 writeFileSync(resolve(candidate,'package-lock.json'),JSON.stringify(lock,null,2)+'\n');
 run(process.execPath,[npm,'install','--package-lock-only','--ignore-scripts','--omit=dev','--no-audit','--no-fund'],{cwd:candidate});
 run(process.execPath,[npm,'ci','--ignore-scripts','--omit=dev','--no-audit','--no-fund'],{cwd:candidate});
