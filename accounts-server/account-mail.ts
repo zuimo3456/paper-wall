@@ -2,8 +2,14 @@ import type pg from "pg";
 import {localMailbox} from "./local-mail.ts";
 import {postgresMailBudget,sdkSesSender,sesAccountMail,sesStartupConfig,privateAuthMailCallback,type MailKind} from "./ses-mail.ts";
 
-export async function accountMail(baseURL:string,pool:pg.Pool,secret:string){
+export type AccountMail={mode:"local-preview"|"disabled"|"ses";page:(pathname:string,remoteAddress:string|undefined)=>string|null;
+  send:(kind:MailKind,to:string,url:string)=>Promise<void>};
+export async function accountMail(baseURL:string,pool:pg.Pool,secret:string):Promise<AccountMail>{
   const mode=process.env.ACCOUNTS_MAIL_MODE||"local-preview";
+  if(mode==="disabled"){
+    if(process.env.NODE_ENV!=="production"||process.env.ACCOUNTS_DEPLOYMENT_MODE!=="controlled")throw new Error("MAIL_DISABLED_MODE_REQUIRES_CONTROLLED_STAGE");
+    return {mode:"disabled",page:()=>null,send:async()=>{throw new Error("MAIL_DISABLED_IN_CONTROLLED_STAGE");}};
+  }
   if(mode==="local-preview"){
     const local=localMailbox(baseURL);
     return {mode:"local-preview" as const,page:local.page,

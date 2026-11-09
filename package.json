@@ -14,6 +14,8 @@
     "test:accounts": "node scripts/verify-accounts.mjs",
     "test:account-lifecycle": "node scripts/verify-account-lifecycle.mjs",
     "test:ses-mail": "node scripts/verify-ses-mail.mjs",
+    "test:controlled-candidate": "node scripts/verify-controlled-candidate.mjs",
+    "build:accounts-candidate": "node scripts/build-accounts-candidate.mjs",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate"

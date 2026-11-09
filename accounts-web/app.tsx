@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import Wall from "../app/wall";
 type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
+type Runtime={stage:"local-preview"|"controlled";emailMode:"local-preview"|"disabled"|"ses";accountOperationsEnabled:boolean};
 const messages:Record<string,string>={
   INVALID_EMAIL_OR_PASSWORD:"邮箱或密码不正确，请再核对一下。",
   USER_ALREADY_EXISTS:"这个邮箱已经注册过，可以直接登录。",
@@ -19,16 +20,25 @@ async function request(path:string,body?:unknown){
   if(!response.ok)throw new AuthError(data?.code||"",messages[data?.code||""]||(response.status===429?messages.TOO_MANY_REQUESTS:"暂时无法完成，请检查输入后重试。"));
   return data;
 }
+async function readRuntime():Promise<Runtime>{
+  const response=await fetch("/api/runtime",{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)throw new Error("Runtime unavailable");
+  const value=await response.json() as Partial<Runtime>|null;
+  if(!["local-preview","controlled"].includes(value?.stage||"")||!["local-preview","disabled","ses"].includes(value?.emailMode||"")||typeof value?.accountOperationsEnabled!=="boolean")throw new Error("Invalid runtime response");
+  if(value?.stage==="controlled"&&(value.accountOperationsEnabled||value.emailMode!=="disabled"))throw new Error("Inconsistent runtime response");
+  return value as Runtime;
+}
 export default function AccountsApp(){
   const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState("");
+  const [runtime,setRuntime]=useState<Runtime|null>(null);
   const [leaving,setLeaving]=useState(false),[accountNotice,setAccountNotice]=useState("");
   const [settings,setSettings]=useState(false);
   const [link,setLink]=useState(()=>{const url=new URL(window.location.href);return {reset:url.pathname==="/account/reset",token:url.searchParams.get("token")||"",error:url.searchParams.has("error"),verified:url.pathname==="/account/verified"};});
   const sequence=useRef(0),channel=useRef<BroadcastChannel|null>(null);
   const refresh=useCallback(async()=>{
     const current=++sequence.current;
-    try{const data=await request("get-session");if(current!==sequence.current)return;setUser(data?.user?.emailVerified?data.user:null);setError("");if(data?.user&&!data.user.emailVerified)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");}
-    catch{if(current!==sequence.current)return;setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
+    try{const [data,config]=await Promise.all([request("get-session"),readRuntime()]);if(current!==sequence.current)return;setRuntime(config);setUser(data?.user?.emailVerified?data.user:null);setError("");if(data?.user&&!data.user.emailVerified)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");}
+    catch{if(current!==sequence.current)return;setRuntime(null);setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
     finally{if(current===sequence.current)setLoading(false);}
   },[]);
   const expired=useCallback(()=>{++sequence.current;setUser(null);setLoading(false);setAccountNotice("登录状态已失效，请重新登录。");},[]);
@@ -50,15 +60,16 @@ export default function AccountsApp(){
     finally{setLeaving(false);}
   }
   if(loading)return <main className="account-loading"><span className="loading-paper" aria-hidden="true"/><p role="status">正在打开你的墙…</p></main>;
+  if(runtime?.stage==="controlled")return <AccountFrame><section className="account-card" aria-labelledby="controlled-title"><span className="account-tape" aria-hidden="true"/><p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p><h2 id="controlled-title">纸上正在准备中</h2><p className="account-description" role="status">账号和事项功能暂未开放。正式上线后，就可以在这里打开自己的墙。</p></section></AccountFrame>;
   if(link.reset)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
   if(user)return <div className="account-wall" data-account-id={user.id}>
     <Wall key={user.id} onUnauthorized={expired} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>setSettings(true)}>账号</button><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
     {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted}/>:null}
     {accountNotice?<div className="account-message" role="alert">{accountNotice}</div>:null}
   </div>;
-  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()}/>;
+  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"}/>;
 }
-function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void}){
+function Login({onSignedIn,connectionError,notice,retry,emailMode}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void;emailMode:Runtime["emailMode"]}){
   const [mode,setMode]=useState<"login"|"register"|"forgot"|"verify">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false),[sent,setSent]=useState("");
   const submitting=useRef(false),register=mode==="register";
@@ -70,10 +81,10 @@ function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise
       setSent("");
       if(emailOnly){
         await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:`${location.origin}/account/reset`}:{callbackURL:`${location.origin}/account/verified`})});
-        setSent(mode==="forgot"?"如果这个邮箱已注册，重设密码邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。":"如果这个邮箱需要验证，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。");
+        setSent(emailMode==="local-preview"?(mode==="forgot"?"如果这个邮箱已注册，重设密码邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。":"如果这个邮箱需要验证，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。"):(mode==="forgot"?"已提交请求。如果这个邮箱已注册且符合发送条件，请查收重设密码邮件。链接30分钟内有效。":"已提交请求。如果这个邮箱需要验证且符合发送条件，请查收验证邮件。链接30分钟内有效。"));
       }else if(register){
         await request("sign-up/email",{email:email.trim(),password,name:name.trim(),callbackURL:`${location.origin}/account/verified`});
-        setPassword("");setMode("verify");setSent("如果这个邮箱可以注册，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到；验证后再回来登录。");
+        setPassword("");setMode("verify");setSent(emailMode==="local-preview"?"如果这个邮箱可以注册，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到；验证后再回来登录。":"已提交注册请求。如果邮箱可以注册且符合发送条件，请查收验证邮件，验证后再回来登录。");
       }else{await request("sign-in/email",{email:email.trim(),password,rememberMe:true});setPassword("");await onSignedIn();}
     }catch(e){if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");setPassword("");}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
     finally{submitting.current=false;setBusy(false);}
@@ -84,7 +95,7 @@ function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise
       <p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p>
       <h2 id="account-title">{register?"拥有自己的墙":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"打开我的墙"}</h2>
       <p className="account-description">{register?"从一张空白的纸开始。":mode==="forgot"?"重设密码，继续熟悉的计划。":mode==="verify"?"让这面墙，确实属于你。":"熟悉的计划，等你回来继续。"}</p>
-      <p className="account-local-mail-note">本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</p>
+      <p className="account-local-mail-note">{emailMode==="local-preview"?<>本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</>:emailMode==="ses"?"验证与重设密码链接会发送到你的邮箱，30分钟内有效。":"账号服务暂时不可用，请稍后重试。"}</p>
       <div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>
       {connectionError?<div className="account-error" role="alert">{connectionError}<button type="button" onClick={retry}>重新连接</button></div>:null}
       {notice&&mode==="login"?<p className="account-notice" role="status">{notice}</p>:null}
@@ -103,7 +114,7 @@ function Login({onSignedIn,connectionError,notice,retry}:{onSignedIn:()=>Promise
 }
 
 function AccountFrame({children}:{children:ReactNode}){
-  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">本机内测 · 02</span></header>
+  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">我的私人事项墙</span></header>
     <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p><h1>留一面墙，<br/>给正在发生的生活。</h1><p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span><span>纸上 · 私人事项墙</span></footer></main>;
 }
 
