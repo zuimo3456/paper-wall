@@ -36,10 +36,10 @@ try:
     dns=subprocess.run(['getent','ahostsv4','zhishangwall.cn'],capture_output=True,text=True,timeout=15)
     root_domain_ipv4=sorted(set(line.split()[0] for line in dns.stdout.splitlines()))
     plan=json.loads(files['backup-plan.json'])
-    if plan['stage']!='proposal-not-enabled' or plan['bucketCreated'] or plan['realRecoveryIdentityCreated']: raise RuntimeError('Unexpected activation in backup proposal.')
+    if plan['stage']!='proposal-not-enabled' or plan['realRecoveryIdentityCreated'] or plan.get('scheduledBackupEnabled') or plan.get('offsiteUploadEnabled'): raise RuntimeError('Unexpected delivery activation in backup proposal.')
     checks.append('backup-plan-remains-inactive')
     if before!=nginx_digest() or config_before!=nginx_config_digest(): raise RuntimeError('Existing Nginx changed.')
-    report={'stage':'backup-https-preparation-only','checks':checks,'installedTools':installed,'rootFreeGiB':round(root_space.free/1024**3,2),'rootDomainIPv4FromServer':root_domain_ipv4,'existingNginxResponseAndConfigUnchanged':True,'dnsChanged':False,'firewallChanged':False,'certificateRequested':False,'realKeysCreatedOrUploaded':False,'backupTimerEnabled':False,'cloudBucketCreated':False,'publicAppEnabled':False,'calendar':calendar,'officialUbuntuPackageCandidates':package_candidates,'backupWorkerImplemented':False}
+    report={'stage':'backup-https-preparation-only','checks':checks,'installedTools':installed,'rootFreeGiB':round(root_space.free/1024**3,2),'rootDomainIPv4FromServer':root_domain_ipv4,'existingNginxResponseAndConfigUnchanged':True,'dnsChanged':False,'firewallChanged':False,'certificateRequested':False,'realKeysCreatedOrUploaded':False,'backupTimerEnabled':False,'cloudBucketCreatedPerPlan':plan['bucketCreated'],'cloudBucketCreatedByProbe':False,'publicAppEnabled':False,'calendar':calendar,'officialUbuntuPackageCandidates':package_candidates,'backupWorkerImplemented':False}
     output=pathlib.Path('/var/backups/paper-wall/backup-https-preflight-report.json');output.write_text(json.dumps(report,indent=2)+'\n');os.chmod(output,0o600)
     print('PAPER_BACKUP_HTTPS_PREP_PASSED '+json.dumps(report))
 finally:
