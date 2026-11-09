@@ -46,7 +46,8 @@ try{
       assert.deepEqual(known,unknown);assert.equal(notices,1);
     });
   });
-  await check('normal verification URL retains encoded callback and token',()=>assert.equal(validatedMail('verify',to,link()).actionPath,new URL(link()).pathname+new URL(link()).search));
+  await check('normal verification URL retains encoded callback and token',()=>assert.equal(validatedMail('verify',to,link()).actionPath,new URL(link()).pathname.slice(1)+new URL(link()).search));
+  await check('auditable fixed slash plus relative variable renders the exact auth URL',()=>{for(const kind of ['verify','reset']){const path=validatedMail(kind,to,link(kind)).actionPath;assert.ok(path.startsWith('api/auth/'));assert.equal(origin+'/'+path,link(kind));const template=readFileSync(`accounts-server/email-templates/${kind==='verify'?'verify-email':'reset-password'}.txt`,'utf8');assert.ok(template.includes(origin+'/{{action_path}}'));assert.ok(template.replaceAll('{{action_path}}',path).includes(link(kind)));}});
   await check('normal password reset URL is accepted',()=>assert.equal(validatedMail('reset',to,link('reset')).recipient,to));
   for(const [name,url] of [
     ['foreign origin',link().replace(origin,'https://evil.example')],

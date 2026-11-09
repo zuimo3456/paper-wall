@@ -36,7 +36,9 @@ export function validatedMail(kind:MailKind,to:string,rawURL:string){
   if(!callback||/[\s<>"'\\]/.test(callback))fail("MAIL_INVALID_CALLBACK");
   let target:URL;try{target=new URL(callback,SES_CONFIG.origin);}catch{fail("MAIL_INVALID_CALLBACK");}
   if(target.origin!==SES_CONFIG.origin||target.username||target.password||target.search||target.hash||target.pathname!==(kind==="verify"?"/account/verified":"/account/reset"))fail("MAIL_INVALID_CALLBACK");
-  return {recipient,actionPath:url.pathname+url.search};
+  // SES audits the static link prefix and requires a literal slash after the
+  // domain. The template owns that slash; its variable is a relative path.
+  return {recipient,actionPath:url.pathname.slice(1)+url.search};
 }
 export type SesRequest={FromEmailAddress:string;Destination:string[];Subject:string;
   Template:{TemplateID:number;TemplateData:string};TriggerType:1;Unsubscribe:"0"};

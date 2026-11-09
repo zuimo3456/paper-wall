@@ -7,7 +7,9 @@
 | verify-email.txt（html为备选） | 纸上_邮箱验证_v1 | 验证你的纸上账号邮箱 | 纯文本无需单独摘要 |
 | reset-password.txt（html为备选） | 纸上_密码重设_v1 | 重设你的纸上账号密码 | 纯文本无需单独摘要 |
 
-唯一变量为`action_path`，在链接中使用；HTML备用版在href和可复制链接中复用。固定前缀`https://zhishangwall.cn`不可被变量替换。后续生产投递实现必须要求路径以单个`/`开头、拒绝其他origin、userinfo、非预期认证路径和无令牌链接。API参数中不允许由前端直接提交任意模板变量或收件人。
+唯一变量为`action_path`，在链接中使用；HTML备用版在href和可复制链接中复用。固定前缀`https://zhishangwall.cn/`不可被变量替换。原始URL路径必须以单个`/`开头，验证同源、认证路径、令牌和回调后去掉路径开头的斜杠，变量从`api/auth/`开始；模板提供固定斜杠，防止双斜杠。API参数中不允许由前端直接提交任意模板变量或收件人。
+
+首次提交因模板`https://zhishangwall.cn{{action_path}}`缺少域名后的固定斜杠被退回。现改为`https://zhishangwall.cn/{{action_path}}`，并同步适配器与完整链接渲染回归；原模板ID不变，不新建重复模板。
 
 未来应从Better Auth生成的完整URL解析路径与查询参数：验证邮件仅接受`/api/auth/verify-email`；重设邮件仅接受当前框架生成的`/api/auth/reset-password/<token>`，并核验回调仍指向本站。必须拒绝控制字符、HTML属性转义字符或未编码的引号/尖括号；不要把任意外部URL或原始用户输入放入该变量。实际URL结构需在接入时通过集成测试再次确认，不凭本说明绕过检查。
 
