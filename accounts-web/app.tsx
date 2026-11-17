@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import Wall from "../app/wall";
 type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
-type Runtime={stage:"local-preview"|"controlled";emailMode:"local-preview"|"disabled"|"ses";accountOperationsEnabled:boolean};
+type Runtime={stage:"local-preview"|"controlled"|"owner-only";emailMode:"local-preview"|"disabled"|"ses";accountOperationsEnabled:boolean;icpNumber?:string};
 const messages:Record<string,string>={
   INVALID_EMAIL_OR_PASSWORD:"邮箱或密码不正确，请再核对一下。",
   USER_ALREADY_EXISTS:"这个邮箱已经注册过，可以直接登录。",
@@ -24,7 +24,7 @@ async function readRuntime():Promise<Runtime>{
   const response=await fetch("/api/runtime",{credentials:"same-origin",cache:"no-store"});
   if(!response.ok)throw new Error("Runtime unavailable");
   const value=await response.json() as Partial<Runtime>|null;
-  if(!["local-preview","controlled"].includes(value?.stage||"")||!["local-preview","disabled","ses"].includes(value?.emailMode||"")||typeof value?.accountOperationsEnabled!=="boolean")throw new Error("Invalid runtime response");
+  if(!["local-preview","controlled","owner-only"].includes(value?.stage||"")||!["local-preview","disabled","ses"].includes(value?.emailMode||"")||typeof value?.accountOperationsEnabled!=="boolean")throw new Error("Invalid runtime response");
   if(value?.stage==="controlled"&&(value.accountOperationsEnabled||value.emailMode!=="disabled"))throw new Error("Inconsistent runtime response");
   return value as Runtime;
 }
@@ -61,15 +61,16 @@ export default function AccountsApp(){
   }
   if(loading)return <main className="account-loading"><span className="loading-paper" aria-hidden="true"/><p role="status">正在打开你的墙…</p></main>;
   if(runtime?.stage==="controlled")return <AccountFrame><section className="account-card" aria-labelledby="controlled-title"><span className="account-tape" aria-hidden="true"/><p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p><h2 id="controlled-title">纸上正在准备中</h2><p className="account-description" role="status">账号和事项功能暂未开放。正式上线后，就可以在这里打开自己的墙。</p></section></AccountFrame>;
-  if(link.reset)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
+  const ownerOnly=runtime?.stage==="owner-only";
+  if(link.reset&&runtime&&!ownerOnly)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
   if(user)return <div className="account-wall" data-account-id={user.id}>
     <Wall key={user.id} onUnauthorized={expired} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>setSettings(true)}>账号</button><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
-    {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted}/>:null}
+    {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>:null}
     {accountNotice?<div className="account-message" role="alert">{accountNotice}</div>:null}
   </div>;
-  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"}/>;
+  return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
 }
-function Login({onSignedIn,connectionError,notice,retry,emailMode}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void;emailMode:Runtime["emailMode"]}){
+function Login({onSignedIn,connectionError,notice,retry,emailMode,ownerOnly,icpNumber}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void;emailMode:Runtime["emailMode"];ownerOnly:boolean;icpNumber?:string}){
   const [mode,setMode]=useState<"login"|"register"|"forgot"|"verify">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false),[sent,setSent]=useState("");
   const submitting=useRef(false),register=mode==="register";
@@ -89,14 +90,14 @@ function Login({onSignedIn,connectionError,notice,retry,emailMode}:{onSignedIn:(
     }catch(e){if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");setPassword("");}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
     finally{submitting.current=false;setBusy(false);}
   }
-  return <AccountFrame>
+  return <AccountFrame icpNumber={icpNumber}>
     <section className="account-card" aria-labelledby="account-title">
       <span className="account-tape" aria-hidden="true"/>
       <p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p>
       <h2 id="account-title">{register?"拥有自己的墙":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"打开我的墙"}</h2>
       <p className="account-description">{register?"从一张空白的纸开始。":mode==="forgot"?"重设密码，继续熟悉的计划。":mode==="verify"?"让这面墙，确实属于你。":"熟悉的计划，等你回来继续。"}</p>
-      <p className="account-local-mail-note">{emailMode==="local-preview"?<>本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</>:emailMode==="ses"?"验证与重设密码链接会发送到你的邮箱，30分钟内有效。":"账号服务暂时不可用，请稍后重试。"}</p>
-      <div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>
+      {ownerOnly?null:<p className="account-local-mail-note">{emailMode==="local-preview"?<>本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</>:emailMode==="ses"?"验证与重设密码链接会发送到你的邮箱，30分钟内有效。":"账号服务暂时不可用，请稍后重试。"}</p>}
+      {ownerOnly?null:<div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>}
       {connectionError?<div className="account-error" role="alert">{connectionError}<button type="button" onClick={retry}>重新连接</button></div>:null}
       {notice&&mode==="login"?<p className="account-notice" role="status">{notice}</p>:null}
       {sent?<p className="account-notice" role="status">{sent}</p>:null}
@@ -107,15 +108,19 @@ function Login({onSignedIn,connectionError,notice,retry,emailMode}:{onSignedIn:(
         {error?<p className="account-error" role="alert">{error}</p>:null}
         <button className="account-submit primary" type="submit" disabled={busy||!!connectionError}>{busy?"正在处理…":register?"注册，验证我的邮箱":mode==="forgot"?"发送重设密码邮件":mode==="verify"?"重新发送验证邮件":"登录，回到我的墙"}<span aria-hidden="true">↗</span></button>
       </form>
-      <div className="account-help"><button type="button" disabled={busy} onClick={()=>switchMode(emailOnly?"login":"forgot")}>{emailOnly?"返回登录":"忘记密码？"}</button>{mode==="login"?<button type="button" disabled={busy} onClick={()=>switchMode("verify")}>验证邮箱</button>:null}</div>
-      <p className="account-private">每个账号，都有各自的墙。</p>
+      {ownerOnly?null:<div className="account-help"><button type="button" disabled={busy} onClick={()=>switchMode(emailOnly?"login":"forgot")}>{emailOnly?"返回登录":"忘记密码？"}</button>{mode==="login"?<button type="button" disabled={busy} onClick={()=>switchMode("verify")}>验证邮箱</button>:null}</div>}
+      <p className="account-private">{ownerOnly?"仅供本人使用":"每个账号，都有各自的墙。"}</p>
     </section>
   </AccountFrame>;
 }
 
-function AccountFrame({children}:{children:ReactNode}){
+function FilingLink({number}:{number?:string}){
+  return number?<a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">{number}</a>:null;
+}
+
+function AccountFrame({children,icpNumber}:{children:ReactNode;icpNumber?:string}){
   return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">我的私人事项墙</span></header>
-    <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p><h1>留一面墙，<br/>给正在发生的生活。</h1><p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span><span>纸上 · 私人事项墙</span></footer></main>;
+    <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p><h1>留一面墙，<br/>给正在发生的生活。</h1><p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span>{icpNumber?<FilingLink number={icpNumber}/>:<span>纸上 · 私人事项墙</span>}</footer></main>;
 }
 
 function ResetPassword({token,onReturn}:{token:string;onReturn:(message:string)=>void}){
@@ -127,11 +132,11 @@ function ResetPassword({token,onReturn}:{token:string;onReturn:(message:string)=
   return <AccountFrame><section className="account-card" aria-labelledby="reset-title"><span className="account-tape" aria-hidden="true"/><p className="card-eyebrow">A FRESH START <span>✳</span></p><h2 id="reset-title">重设我的密码</h2><p className="account-description">墙上的计划会保留，只换一把钥匙。</p>{token?<form onSubmit={event=>void submit(event)}><label className="account-field"><span>新密码<small>至少10个字符</small></span><input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label><label className="account-field"><span>再填写一次</span><input type="password" autoComplete="new-password" value={again} onChange={e=>setAgain(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label>{error?<p className="account-error" role="alert">{error}</p>:null}<p className="account-description">更新后，所有设备都需要重新登录。</p><button type="submit" className="account-submit primary" disabled={busy}>{busy?"正在更新…":"保存新密码"}<span>↗</span></button></form>:<p className="account-error" role="alert">链接已失效或过期，请返回登录页重新发送找回密码邮件。</p>}<div className="account-help"><button type="button" disabled={busy} onClick={()=>onReturn("")}>返回登录</button></div></section></AccountFrame>;
 }
 
-function AccountSettings({user,onClose,onDeleted}:{user:User;onClose:()=>void;onDeleted:()=>void}){
+function AccountSettings({user,onClose,onDeleted,ownerOnly,icpNumber}:{user:User;onClose:()=>void;onDeleted:()=>void;ownerOnly:boolean;icpNumber?:string}){
   const dialog=useRef<HTMLDialogElement>(null),submitting=useRef(false);
   const [password,setPassword]=useState(""),[confirmation,setConfirmation]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
   useEffect(()=>{const modal=dialog.current;modal?.showModal();return()=>modal?.close();},[]);
   async function exportWall(){if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{const session=await request("get-session");if(session?.user?.id!==user.id||!session.user.emailVerified)throw new Error("暂时无法导出，请重新登录后再试。");const a=document.createElement("a");a.href="/api/export";a.download="paper-wall.json";document.body.appendChild(a);a.click();a.remove();setNotice("已发起下载，请确认文件已保存。");}catch(e){setError(e instanceof Error?e.message:"暂时无法导出。");}finally{submitting.current=false;setBusy(false);}}
   async function remove(event:FormEvent){event.preventDefault();if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{await request("delete-user",{password,confirmation});setPassword("");onDeleted();}catch(e){setError(e instanceof Error?e.message:"暂时无法注销账号。");}finally{submitting.current=false;setBusy(false);}}
-  return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}<small>邮箱已验证</small></p><section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section><section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
+  return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}{ownerOnly?null:<small>邮箱已验证</small>}</p><section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section>{ownerOnly?<p><FilingLink number={icpNumber}/></p>:<section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>}{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
 }

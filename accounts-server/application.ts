@@ -18,6 +18,11 @@ const {baseURL,origin}=runtime;
 const authOptions=accountAuthOptions(runtime,pool,secret,mail);
 const migration=await getMigrations(authOptions);await migration.runMigrations();
 const auth=betterAuth(authOptions);
+const owner=runtime.stage==="owner-only"?await pool.query<{email:string}>(
+  `SELECT u.email FROM "user" u JOIN account a ON a."userId"=u.id
+   WHERE u.id=$1 AND u."emailVerified" AND a."providerId"='credential' AND a.password IS NOT NULL
+   AND (SELECT count(*) FROM "user")=1`,[runtime.ownerId]):null;
+if(owner&&owner.rowCount!==1)throw new Error("The sole owner account must be provisioned before startup.");
 await pool.query(`CREATE TABLE IF NOT EXISTS private_wall_items (
   user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
   id UUID NOT NULL, kind TEXT NOT NULL, payload JSONB NOT NULL,
@@ -58,7 +63,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(url.pathname==="/api/runtime"){
     if(!["GET","HEAD"].includes(method)){json(res,405,{error:"不支持此请求方式"});return;}
-    json(res,200,{stage:runtime.stage,emailMode:mail.mode,accountOperationsEnabled:runtime.stage!=="controlled"});return;
+    json(res,200,{stage:runtime.stage,emailMode:mail.mode,accountOperationsEnabled:runtime.stage!=="controlled",
+      ...(runtime.stage==="owner-only"?{icpNumber:runtime.icpNumber}:{})});return;
   }
   const headers=fromNodeHeaders(req.headers);headers.set("x-paper-client-ip",trustedClientIP(req.headers,req.socket.remoteAddress,runtime));
   if(url.pathname.startsWith("/__local-mail/")){
@@ -72,6 +78,22 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       :method==="POST"&&["sign-up/email","sign-in/email","sign-out","send-verification-email","request-password-reset","reset-password","delete-user"].includes(endpoint);
     if(!allowed){json(res,404,{error:"接口不存在"});return;}
     const body=method==="POST"?await readBody(req):undefined;
+    if(runtime.stage==="owner-only"){
+      if(endpoint==="get-session"){
+        const response=await auth.handler(new Request(url,{method,headers}));
+        if(response.ok){
+          const session=await response.clone().json() as {user?:{id:string;emailVerified:boolean}}|null;
+          if(session&&!(session.user?.id===runtime.ownerId&&session.user.emailVerified)){json(res,200,null);return;}
+        }
+        await respond(res,response);return;
+      }
+      if(endpoint!=="sign-in/email"&&endpoint!=="sign-out"){json(res,404,{error:"接口不存在"});return;}
+      if(endpoint==="sign-in/email"){
+        let email:unknown;
+        try{email=JSON.parse(body!.toString("utf8"))?.email;}catch{json(res,400,{error:"无法识别提交内容"});return;}
+        if(typeof email!=="string"||email.toLowerCase()!==owner?.rows[0].email){json(res,401,{code:"INVALID_EMAIL_OR_PASSWORD",error:"邮箱或密码不正确"});return;}
+      }
+    }
     if(endpoint==="delete-user"){
       let input;try{input=JSON.parse(body!.toString("utf8"));}catch{json(res,400,{error:"无法识别提交内容"});return;}
       if(typeof input?.password!=="string"||!input.password||input.confirmation!=="注销"){
@@ -82,7 +104,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(url.pathname==="/api/items"||url.pathname==="/api/export"){
     const session=await auth.api.getSession({headers});
-    if(!session){json(res,401,{error:"请先登录，再打开自己的墙。"});return;}
+    if(!session||(runtime.stage==="owner-only"&&session.user.id!==runtime.ownerId)){json(res,401,{error:"请先登录，再打开自己的墙。"});return;}
     if(!session.user.emailVerified){json(res,403,{error:"请先验证邮箱，再打开自己的墙。"});return;}
     const userId=session.user.id;
     if(method==="GET"){
@@ -105,7 +127,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!result.rowCount){json(res,409,{error:"内容已更新或不属于当前账号，请刷新后重试。"});return;}
     json(res,200,{item:{...item,revision:result.rows[0].revision,updatedAt}});return;
   }
-  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:runtime.stage==="controlled"?"controlled-candidate":"local-account-preview",emailMode:mail.mode,emailVerificationRequired:true});return;}
+  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:runtime.stage==="controlled"?"controlled-candidate":runtime.stage==="owner-only"?"owner-only":"local-account-preview",emailMode:mail.mode,emailVerificationRequired:true});return;}
   if(url.pathname.startsWith("/api/")){json(res,404,{error:"接口不存在"});return;}
   if(!["GET","HEAD"].includes(method)){json(res,405,{error:"不支持此请求方式"});return;}
   let pathname;try{pathname=decodeURIComponent(url.pathname);}catch{json(res,400,{error:"路径无效"});return;}
@@ -120,7 +142,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   res.writeHead(200,{...common,"Content-Type":types[extname(file)]||"application/octet-stream"});res.end(method==="HEAD"?undefined:readFileSync(file));
 }
 const server=createServer((req,res)=>{void handle(req,res).catch(error=>{
-  const id=randomUUID();console.error("Account request failed",id,runtime.stage==="controlled"?"request-error":error instanceof Error?error.message:"unknown");
+  const id=randomUUID();console.error("Account request failed",id,runtime.stage!=="local-preview"?"request-error":error instanceof Error?error.message:"unknown");
   if(!res.headersSent)json(res,error instanceof Error&&error.message==="PAYLOAD_TOO_LARGE"?413:503,{error:"暂时无法完成，请稍后重试。",requestId:id});else res.end();
 });});
 server.requestTimeout=15000;

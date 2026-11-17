@@ -3,18 +3,24 @@ import type {IncomingHttpHeaders} from "node:http";
 
 export const CONTROLLED_ORIGIN="https://zhishangwall.cn";
 export const CONTROLLED_DATABASE_URL="postgresql://paper-wall@localhost/paper_wall?host=/var/run/postgresql";
-export type AccountRuntime={stage:"local-preview"|"controlled";baseURL:string;origin:string;listenPort:number};
+export type AccountRuntime={baseURL:string;origin:string;listenPort:number}&(
+  {stage:"local-preview"|"controlled"}|{stage:"owner-only";ownerId:string;icpNumber:string}
+);
 export function accountRuntime(env:NodeJS.ProcessEnv):AccountRuntime{
   if(!env.BETTER_AUTH_SECRET||env.BETTER_AUTH_SECRET.length<32||!env.DATABASE_URL)throw new Error("Account server requires a database URL and a generated auth secret.");
   const stage=env.ACCOUNTS_DEPLOYMENT_MODE;
-  if(env.NODE_ENV==="production"&&stage!=="controlled")throw new Error("This account preview is not yet approved for public production deployment.");
-  if(stage&&stage!=="controlled")throw new Error("Unsupported account deployment mode; public activation is not approved.");
+  if(env.NODE_ENV==="production"&&stage!=="controlled"&&stage!=="owner-only")throw new Error("This account preview is not yet approved for public production deployment.");
+  if(stage&&stage!=="controlled"&&stage!=="owner-only")throw new Error("Unsupported account deployment mode.");
   const baseURL=env.ACCOUNTS_URL||"http://127.0.0.1:5180";
   const url=new URL(baseURL);
-  if(stage==="controlled"){
-    if(env.NODE_ENV!=="production"||baseURL!==CONTROLLED_ORIGIN||env.DATABASE_URL!==CONTROLLED_DATABASE_URL||env.ACCOUNTS_MAIL_MODE!=="disabled")throw new Error("Controlled startup requires the reviewed origin, local peer database and disabled mail.");
-    if(env.SES_DELIVERY_ENABLED==="1")throw new Error("Controlled startup forbids real email delivery.");
-    return {stage:"controlled",baseURL,origin:url.origin,listenPort:5180};
+  if(stage==="controlled"||stage==="owner-only"){
+    if(env.NODE_ENV!=="production"||baseURL!==CONTROLLED_ORIGIN||env.DATABASE_URL!==CONTROLLED_DATABASE_URL||env.ACCOUNTS_MAIL_MODE!=="disabled")throw new Error("Production startup requires the reviewed origin, local peer database and disabled mail.");
+    if(env.SES_DELIVERY_ENABLED==="1")throw new Error("This deployment forbids real email delivery.");
+    const base={baseURL,origin:url.origin,listenPort:5180};
+    if(stage==="controlled")return {...base,stage};
+    const ownerId=env.ACCOUNTS_OWNER_ID,icpNumber=env.ACCOUNTS_ICP_NUMBER;
+    if(!ownerId||!/^[0-9a-f]{32}$/.test(ownerId)||!icpNumber||!/^辽ICP备[0-9]{8,}号-[1-9][0-9]*$/.test(icpNumber))throw new Error("Owner-only startup requires the provisioned owner ID and verified website ICP number.");
+    return {...base,stage,ownerId,icpNumber};
   }
   if(url.protocol!=="http:"||!["127.0.0.1","localhost"].includes(url.hostname)||url.username||url.password||url.search||url.hash||url.pathname!=="/")throw new Error("The local account preview requires a loopback HTTP origin.");
   if(env.ACCOUNTS_MAIL_MODE&&env.ACCOUNTS_MAIL_MODE!=="local-preview")throw new Error("The local account preview cannot enable real email delivery.");
@@ -31,6 +37,6 @@ export function trustedClientIP(headers:IncomingHttpHeaders,remoteAddress:string
   const remote=remoteAddress||"local";
   const supplied=headers["x-paper-client-ip"];
   // Nginx overwrites this header. Never trust X-Forwarded-For supplied by clients.
-  if(runtime.stage==="controlled"&&loopback(remote)&&typeof supplied==="string"&&isIP(supplied))return supplied;
+  if(runtime.stage!=="local-preview"&&loopback(remote)&&typeof supplied==="string"&&isIP(supplied))return supplied;
   return remote;
 }

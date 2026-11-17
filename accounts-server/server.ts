@@ -4,8 +4,7 @@ import {accountRuntime} from "./runtime-config.ts";
 import {accountMail} from "./account-mail.ts";
 import {createAccountApplication} from "./application.ts";
 
-// Public activation remains blocked; production only supports the reviewed,
-// read-only controlled stage. Validate before opening DB or credential files.
+// Validate the selected production mode before connecting to PostgreSQL.
 const runtime=accountRuntime(process.env);
 const secret=process.env.BETTER_AUTH_SECRET!;
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:8,connectionTimeoutMillis:5000,query_timeout:10000});
