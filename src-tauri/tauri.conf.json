@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "纸上",
+  "version": "0.1.0",
+  "identifier": "cn.zhishangwall.paper",
+  "build": {
+    "beforeBuildCommand": "node scripts/build-native-web.mjs",
+    "frontendDist": "../outputs/clients/web"
+  },
+  "app": {
+    "windows": [{"label":"main","title":"纸上","width":1200,"height":820,"minWidth":360,"minHeight":560,"create":false}],
+    "security": {
+      "capabilities": ["main-window"],
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis","dmg"],
+    "category": "Productivity",
+    "shortDescription": "把挂心的事，贴在自己的墙上。",
+    "icon": ["icons/32x32.png","icons/128x128.png","icons/128x128@2x.png","icons/icon.icns","icons/icon.ico"],
+    "windows": {"nsis":{"installMode":"currentUser","languages":["SimpChinese"],"displayLanguageSelector":false}}
+  }
+}

@@ -1,0 +1,75 @@
+import {spawnSync,spawn} from 'node:child_process';
+import {existsSync,mkdirSync,readFileSync,readdirSync,copyFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {resolve,basename} from 'node:path';
+import {root,nativeEnvironment,androidEnvironment,requireRust} from './native-tools.mjs';
+
+const preview=process.argv.includes('--preview');
+const personal=process.argv.includes('--personal');
+if(preview&&personal)throw new Error('Choose one client channel.');
+const platform=process.argv.includes('--android')?'android':process.argv.includes('--ios')?'ios':process.platform;
+if(!['win32','darwin','android','ios'].includes(platform))throw new Error('This launcher supports Windows, macOS, Android and iOS.');
+if((platform==='darwin'||platform==='ios')&&process.platform!=='darwin')throw new Error('Apple client builds require macOS/Xcode.');
+const channel=preview?'preview':personal?'personal':'production',env=platform==='android'?androidEnvironment(channel):nativeEnvironment(channel);
+const rust=requireRust(env);
+if(preview&&!['win32','android'].includes(platform))throw new Error('Local preview is available for Windows and Android acceptance.');
+const args=[];
+if(platform==='android'||platform==='ios')args.push(platform);
+args.push('build');
+if(preview)args.push('--features','local-preview','--config',platform==='android'?'src-tauri/tauri.android-preview.conf.json':'src-tauri/tauri.preview.conf.json');
+if(personal)args.push('--config','src-tauri/tauri.personal.conf.json');
+if(platform==='android'){
+  const prepared=spawnSync(process.execPath,[resolve(root,'scripts/prepare-android-project.mjs'),...(preview?['--preview']:personal?['--personal']:[])],{cwd:root,env,stdio:'inherit',windowsHide:true});
+  if(prepared.status!==0)process.exit(prepared.status??1);
+  // First phone acceptance uses ARM64, debug signing and an explicit test ID.
+  // No production signing keys are generated or used by this launcher.
+  args.push('--apk','--target','aarch64','--ci');
+  if(preview||personal)args.push('--debug');
+}
+if(platform==='win32')args.push('--bundles','nsis');
+else if(platform==='darwin')args.push('--bundles','dmg');
+console.log(`Building ${platform} / ${channel}; ${rust}`);
+let symlinkDenied=false;
+const result=await new Promise((resolveResult,reject)=>{
+  const child=spawn(process.execPath,[resolve(root,'node_modules/@tauri-apps/cli/tauri.js'),...args],{cwd:root,env,stdio:['inherit','pipe','pipe'],windowsHide:true});
+  let tail='';
+  for(const [stream,output] of [[child.stdout,process.stdout],[child.stderr,process.stderr]])stream.on('data',data=>{output.write(data);tail=(tail+data.toString()).slice(-12000);if(tail.includes('Creation symbolic link is not allowed for this system.'))symlinkDenied=true;});
+  child.on('error',reject);child.on('exit',status=>resolveResult({status}));
+});
+let copyFallback=false;
+if(result.status!==0){
+  if(platform==='android'&&(preview||personal)&&process.platform==='win32'&&symlinkDenied){
+    const fallback=spawnSync(process.execPath,[resolve(root,'scripts/package-android-preview-copy.mjs'),'--after-verified-symlink-error',...(personal?['--personal']:[])],{cwd:root,env,stdio:'inherit',windowsHide:true});
+    if(fallback.error)throw fallback.error;
+    if(fallback.status!==0)process.exit(fallback.status??1);
+    copyFallback=true;
+  }else process.exit(result.status??1);
+}
+
+if(platform==='ios')process.exit(0);
+if(platform==='android'){
+  const apkDirectory=resolve(root,'src-tauri/gen/android/app/build/outputs/apk/universal',preview||personal?'debug':'release');
+  if(!existsSync(apkDirectory))throw new Error('Build returned success without the expected APK directory.');
+  const candidates=readdirSync(apkDirectory).filter(file=>file.endsWith('.apk'));
+  if(candidates.length!==1)throw new Error('Expected exactly one APK; review build output before distribution.');
+  const output=resolve(root,'outputs/clients',`android-${channel}`);mkdirSync(output,{recursive:true});
+  const installer=resolve(output,preview?'paper-wall-android-preview.apk':personal?'paper-wall-android-personal.apk':basename(candidates[0]));
+  copyFileSync(resolve(apkDirectory,candidates[0]),installer);
+  const bytes=readFileSync(installer);
+  const report={platform,channel,createdAt:new Date().toISOString(),installer,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),apiOrigin:preview?'http://127.0.0.1:5180':'https://zhishangwall.cn',applicationId:personal?'cn.zhishangwall.paper.personal':preview?'cn.zhishangwall.paper.preview':'cn.zhishangwall.paper',abi:'arm64-v8a',copyFallback,signing:preview||personal?'Android debug key':'must verify release signing',publicDistributionApproved:false};
+  writeFileSync(resolve(output,'build-report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));
+  process.exit(0);
+}
+const bundle=resolve(env.CARGO_TARGET_DIR,'release/bundle',platform==='win32'?'nsis':'dmg');
+if(!existsSync(bundle))throw new Error('Build returned success without the expected installer directory.');
+const extension=platform==='win32'?'.exe':'.dmg';
+const candidates=readdirSync(bundle).filter(file=>file.endsWith(extension));
+if(candidates.length!==1)throw new Error('Expected exactly one installer; review the build output before distributing it.');
+const output=resolve(root,'outputs/clients',`${platform==='win32'?'windows':'macos'}-${channel}`);
+mkdirSync(output,{recursive:true});
+const installer=resolve(output,basename(candidates[0]));copyFileSync(resolve(bundle,candidates[0]),installer);
+const bytes=readFileSync(installer),git=spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true});
+const status=spawnSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8',windowsHide:true});
+const report={platform,channel,createdAt:new Date().toISOString(),installer,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),sourceCommit:git.stdout?.trim(),sourceHasUncommittedChanges:!!status.stdout?.trim(),apiOrigin:preview?'http://127.0.0.1:5180':'https://zhishangwall.cn',signed:false,publicDistributionApproved:false};
+writeFileSync(resolve(output,'build-report.json'),JSON.stringify(report,null,2)+'\n');
+console.log(JSON.stringify(report,null,2));

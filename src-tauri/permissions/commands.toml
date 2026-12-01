@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-paper-wall-client"
+description = "Access the fixed account API, public build info, and explicit export save dialog."
+commands.allow = ["native_info", "api_request", "export_wall"]

@@ -1,0 +1,6 @@
+{
+  "productName": "纸上安卓验收",
+  "identifier": "cn.zhishangwall.paper.preview",
+  "app": {"windows":[{"label":"main","title":"纸上 · 安卓验收","create":false}]},
+  "bundle": {"android":{"minSdkVersion":24}}
+}
