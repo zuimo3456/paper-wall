@@ -1,9 +1,13 @@
+param([switch]$Personal)
 $ErrorActionPreference='Stop'
 $projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$output=Join-Path $projectRoot 'outputs\clients\android-preview'
+$channel=if($Personal){'personal'}else{'preview'}
+$identifier="cn.zhishangwall.paper.$channel"
+$origin=if($Personal){'https://zhishangwall.cn'}else{'http://127.0.0.1:5180'}
+$output=Join-Path $projectRoot "outputs\clients\android-$channel"
 $report=Get-Content -LiteralPath (Join-Path $output 'build-report.json') -Raw | ConvertFrom-Json
-$apk=Join-Path $output 'paper-wall-android-preview.apk'
-if($report.channel -ne 'preview' -or $report.apiOrigin -ne 'http://127.0.0.1:5180'){throw 'Not a local preview report.'}
+$apk=Join-Path $output "paper-wall-android-$channel.apk"
+if($report.channel -ne $channel -or $report.apiOrigin -ne $origin){throw 'Build channel or API origin mismatch.'}
 $apkHash=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 if($apkHash -ne $report.sha256){throw 'APK checksum differs from build report.'}
 $androidToolsRoot=Join-Path $env:LOCALAPPDATA 'PaperWall\development-tools\android'
@@ -15,18 +19,19 @@ if(($signature -join "`n") -notmatch 'CN=Android Debug'){throw 'Expected the dev
 $badging=& (Join-Path $buildTools 'aapt2.exe') dump badging $apk 2>&1
 if($LASTEXITCODE -ne 0){throw 'APK manifest could not be read.'}
 $manifest=$badging -join "`n"
-foreach($expected in @("package: name='cn.zhishangwall.paper.preview'","targetSdkVersion:'37'","native-code: 'arm64-v8a'")){
+foreach($expected in @("package: name='$identifier'","targetSdkVersion:'37'","native-code: 'arm64-v8a'")){
   if(-not $manifest.Contains($expected)){throw "Unexpected APK metadata; missing: $expected"}
 }
 if($manifest -notmatch "(?m)^(?:minSdkVersion|sdkVersion):'24'$" ){throw 'Unexpected minimum Android version.'}
 $permissions=@($badging | Where-Object {$_ -like 'uses-permission:*'})
-$allowed=@('android.permission.INTERNET','cn.zhishangwall.paper.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')
+$allowed=@('android.permission.INTERNET',"$identifier.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
 foreach($permission in $permissions){if($permission -notmatch "name='([^']+)'" -or $Matches[1] -notin $allowed){throw 'Review unexpected phone permissions before installation.'}}
 $manifestTree=& (Join-Path $buildTools 'aapt2.exe') dump xmltree --file AndroidManifest.xml $apk 2>&1
 if($LASTEXITCODE -ne 0){throw 'Could not inspect signature-only internal receiver permission.'}
 $blocks=[regex]::Matches(($manifestTree -join "`n"),'(?ms)^\s*E: permission \(line=.*?(?=^\s*E:|\z)')
-$internal=@($blocks | Where-Object {$_.Value.Contains('cn.zhishangwall.paper.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')})
+$internal=@($blocks | Where-Object {$_.Value.Contains("$identifier.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")})
 if($internal.Count -ne 1 -or $internal[0].Value -notmatch 'protectionLevel[^\r\n]*=0x0*2(?:\s|$)'){throw 'Internal AndroidX receiver permission must remain signature-only.'}
+if($Personal -and ($manifestTree -join "`n") -notmatch 'usesCleartextTraffic[^\r\n]*=false'){throw 'Personal HTTPS-only APK must reject cleartext traffic.'}
 & (Join-Path $buildTools 'zipalign.exe') -c -P 16 4 $apk
 if($LASTEXITCODE -ne 0){throw 'APK native-library ZIP alignment check failed.'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -37,8 +42,8 @@ try{
   $stream=$native[0].Open();$hasher=[Security.Cryptography.SHA256]::Create()
   try{$nativeHash=([BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-','').ToLowerInvariant()}finally{$stream.Dispose();$hasher.Dispose()}
 }finally{$archive.Dispose()}
-$compiled=Join-Path $env:LOCALAPPDATA 'PaperWall\development-tools\builds\preview\aarch64-linux-android\debug\libpaper_wall_client_lib.so'
+$compiled=Join-Path $env:LOCALAPPDATA "PaperWall\development-tools\builds\$channel\aarch64-linux-android\debug\libpaper_wall_client_lib.so"
 if($nativeHash -ne (Get-FileHash -LiteralPath $compiled -Algorithm SHA256).Hash.ToLowerInvariant()){throw 'Packaged ARM64 library differs from the verified Rust build.'}
-$verification=@{checkedAt=[DateTime]::UtcNow.ToString('o');apkSha256=$apkHash;nativeLibrarySha256=$nativeHash;signatureVerified=$true;debugSigningOnly=$true;packageId='cn.zhishangwall.paper.preview';abi='arm64-v8a';minimumAndroidApi=24;targetAndroidApi=37;permissions=$permissions;zip16KiBAlignmentVerified=$true;deviceAcceptancePassed=$false;productionChanged=$false}
+$verification=@{checkedAt=[DateTime]::UtcNow.ToString('o');apkSha256=$apkHash;nativeLibrarySha256=$nativeHash;signatureVerified=$true;debugSigningOnly=$true;packageId=$identifier;apiOrigin=$origin;abi='arm64-v8a';minimumAndroidApi=24;targetAndroidApi=37;permissions=$permissions;zip16KiBAlignmentVerified=$true;deviceAcceptancePassed=$false;productionChanged=$false}
 $verification | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'verification-report.json') -Encoding UTF8
 $verification | ConvertTo-Json -Depth 4

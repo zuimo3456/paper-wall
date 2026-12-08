@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { withoutServerFields, RECENT_LAYOUT_ID, type SavedItem, type SavedContentItem, type WallLayout, type WallItem, type Paper, type Todo } from "../lib/wall-model";
-import { installPaperMotion, dragPaperMotion, releasePaper, peelPaper } from "../lib/paper-motion";
+import { installPaperMotion, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion } from "../lib/paper-motion";
 import { newId } from "../lib/new-id";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
@@ -61,6 +61,11 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
   const initialView=useRef(false);
   const placementQueue=useRef<Promise<void>>(Promise.resolve());
   useEffect(()=>{if(plane.current)return installPaperMotion(plane.current);},[]);
+  useEffect(()=>{
+    if(!loaded||!plane.current)return;
+    const timer=window.setTimeout(()=>{if(plane.current)warmTouchPaperMotion(plane.current);},280);
+    return()=>window.clearTimeout(timer);
+  },[loaded,items]);
 
   const refresh=useCallback(async(quiet=false)=>{
     if(pendingRef.current.size || gesture.current) return;

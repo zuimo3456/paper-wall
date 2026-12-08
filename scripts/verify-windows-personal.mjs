@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {root} from './native-tools.mjs';
+
+const output=resolve(root,'outputs/clients/windows-personal');
+const report=JSON.parse(readFileSync(resolve(output,'build-report.json'),'utf8'));
+assert.equal(report.channel,'personal');assert.equal(report.apiOrigin,'https://zhishangwall.cn');
+assert.equal(report.applicationId,'cn.zhishangwall.paper.personal');
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+assert.equal(sha(readFileSync(report.installer)),report.sha256,'Installer differs from the built candidate');
+const executable=resolve(process.env.LOCALAPPDATA,'PaperWall/windows-personal/paper-wall-client.exe');
+const compiled=readFileSync(resolve(process.env.LOCALAPPDATA,'PaperWall/development-tools/builds/personal/release/paper-wall-client.exe'));
+const installed=readFileSync(executable),marker=Buffer.from('__TAURI_BUNDLE_TYPE_VAR_');
+const start=compiled.indexOf(marker);assert.ok(start>=0);assert.equal(compiled.indexOf(marker,start+1),-1);
+const offset=start+marker.length;assert.equal(compiled.subarray(offset,offset+3).toString(),'UNK');
+assert.equal(installed.subarray(offset,offset+3).toString(),'NSS');
+const normalized=Buffer.from(installed);normalized.write('UNK',offset,'ascii');
+assert.ok(compiled.equals(normalized),'Installed payload may differ only by the documented Tauri NSIS marker');
+assert.ok(existsSync(resolve(process.env.LOCALAPPDATA,'PaperWall/windows-personal/uninstall.exe')));
+assert.ok(existsSync(resolve(process.env.LOCALAPPDATA,'PaperWall/windows-preview/paper-wall-client.exe')),'Original preview must remain installed');
+const result={checkedAt:new Date().toISOString(),installerSha256:report.sha256,installedExecutable:executable,installedSha256:sha(installed),applicationId:report.applicationId,apiOrigin:report.apiOrigin,installedPayloadVerified:true,previewInstallationPreserved:true,realAccountAcceptancePassed:false,publicDistributionApproved:false};
+writeFileSync(resolve(output,'installation-verification.json'),JSON.stringify(result,null,2)+'\n');
+console.log(JSON.stringify(result,null,2));

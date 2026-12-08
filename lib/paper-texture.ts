@@ -32,6 +32,16 @@ async function nativeSnapshot(source:HTMLElement,width:number,height:number,scal
   return canvas;
 }
 
+async function compatibleSnapshot(source:HTMLElement,width:number,height:number,scale:number){
+  try{return await nativeSnapshot(source,width,height,scale);}
+  catch{
+    // Android WebView can reject SVG foreignObject rasterization. Its canvas
+    // renderer keeps the same cloth physics and editable DOM beneath the mesh.
+    const {default:html2canvas}=await import("html2canvas");
+    return html2canvas(source,{backgroundColor:null,scale,logging:false,width,height});
+  }
+}
+
 export function paperTexture(paper:HTMLElement):Promise<PaperTexture>{
   const key=stamp(paper),entry=cache.get(paper);if(entry?.stamp===key)return entry.promise;
   const promise=(async()=>{
@@ -42,11 +52,11 @@ export function paperTexture(paper:HTMLElement):Promise<PaperTexture>{
     Object.assign(source.style,{position:"relative",left:"0",top:"0",margin:"0",width:`${paper.offsetWidth}px`,height:`${paper.offsetHeight}px`});
     for(const node of source.querySelectorAll(".paper-flex"))node.remove();for(const node of source.querySelectorAll("[id]"))node.removeAttribute("id");
     container.appendChild(source);document.body.appendChild(container);
-    const scale=Math.min(3,Math.max(2,window.devicePixelRatio||1),4000/paper.offsetHeight);
+    const scale=Math.min(window.matchMedia("(pointer:coarse)").matches?2.4:3,Math.max(2,window.devicePixelRatio||1),4000/paper.offsetHeight);
     try{
       const tape=source.querySelector<HTMLElement>(":scope > .tape");let tapeCanvas:HTMLCanvasElement|null=null;
-      if(tape){tape.style.transform="none";tapeCanvas=await nativeSnapshot(tape,tape.offsetWidth,tape.offsetHeight,scale);tape.remove();}
-      const canvas=await nativeSnapshot(source,paper.offsetWidth,paper.offsetHeight,scale);
+      if(tape){tape.style.transform="none";tapeCanvas=await compatibleSnapshot(tape,tape.offsetWidth,tape.offsetHeight,scale);tape.remove();}
+      const canvas=await compatibleSnapshot(source,paper.offsetWidth,paper.offsetHeight,scale);
       return {paper:canvas,tape:tapeCanvas};
     }finally{container.remove();}
   })();

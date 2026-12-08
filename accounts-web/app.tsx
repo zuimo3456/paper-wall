@@ -148,8 +148,8 @@ function Login({onSignedIn,connectionError,notice,retry,emailMode,ownerOnly,icpN
   return <AccountFrame icpNumber={icpNumber}>
     <section className="account-card" aria-labelledby="account-title">
       <span className="account-tape" aria-hidden="true"/>
-      <p className="card-eyebrow">YOUR LITTLE CORNER <span>✳</span></p>
-      <h2 id="account-title">{register?"拥有自己的墙":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"打开我的墙"}</h2>
+      <p className="card-eyebrow">PAPER WALL / ACCESS <span>✳</span></p>
+      <h2 id="account-title">{register?"写下新的开始":mode==="forgot"?"找回我的墙":mode==="verify"?"确认你的邮箱":"回到纸上"}</h2>
       <p className="account-description">{register?"从一张空白的纸开始。":mode==="forgot"?"重设密码，继续熟悉的计划。":mode==="verify"?"让这面墙，确实属于你。":"熟悉的计划，等你回来继续。"}</p>
       {ownerOnly?null:<p className="account-local-mail-note">{emailMode==="local-preview"?<>本机验收期间不向真实邮箱发送邮件。<br/>请到已打开的“本机验收邮件”页刷新查看。</>:emailMode==="ses"?"验证与重设密码链接会发送到你的邮箱，30分钟内有效。":"账号服务暂时不可用，请稍后重试。"}</p>}
       {ownerOnly?null:<div className="account-tabs" role="group" aria-label="选择登录或注册"><button type="button" aria-pressed={!register} onClick={()=>switchMode("login")} disabled={busy}>登录</button><button type="button" aria-pressed={register} onClick={()=>switchMode("register")} disabled={busy}>注册</button></div>}
@@ -174,8 +174,8 @@ function FilingLink({number}:{number?:string}){
 }
 
 function AccountFrame({children,icpNumber}:{children:ReactNode;icpNumber?:string}){
-  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label">我的私人事项墙</span></header>
-    <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow">A LITTLE SPACE, JUST FOR YOU.</p><h1>留一面墙，<br/>给正在发生的生活。</h1><p className="scene-caption">把事情写下来，把下一步看清楚。<br/>不着急，一件一件慢慢来。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span>{icpNumber?<FilingLink number={icpNumber}/>:<span>纸上 · 私人事项墙</span>}</footer></main>;
+  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label"><span className="preview-spark" aria-hidden="true">✳</span> 我的私人事项墙</span></header>
+    <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow"><span aria-hidden="true"/> A QUIETER PLACE TO BEGIN</p><h1>把想做的事，<br/><em>放在看得见的地方。</em></h1><p className="scene-caption">一个念头，一张纸。<br/>让每一步，都有可以落下的位置。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div><p className="scene-signature">PAPER WALL <span>·</span> 让计划慢慢发生</p></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span>{icpNumber?<FilingLink number={icpNumber}/>:<span>纸上 · 私人事项墙</span>}</footer></main>;
 }
 
 function ResetPassword({token,onReturn}:{token:string;onReturn:(message:string)=>void}){

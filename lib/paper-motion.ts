@@ -17,8 +17,7 @@ class FlexiblePaper{
   private dead=false;
   private peelTimer:ReturnType<typeof setTimeout>|null=null;
   constructor(readonly paper:HTMLElement,texture:PaperTexture){
-    const coarse=window.matchMedia("(pointer:coarse)").matches;
-    this.cloth=new PaperCloth(paper.offsetWidth,paper.offsetHeight,coarse?12:16,clamp(Math.ceil(paper.offsetHeight/19),18,36));
+    this.cloth=new PaperCloth(paper.offsetWidth,paper.offsetHeight,16,clamp(Math.ceil(paper.offsetHeight/19),18,36));
     this.renderer=new PaperClothRenderer(paper,this.cloth,texture,()=>this.destroy());
     simulations.set(paper,this);live.add(this);this.renderer.draw();this.wake();
   }
@@ -55,6 +54,20 @@ export function dragPaperMotion(paper:HTMLElement,vx:number,vy:number){
   void simulation(paper,()=>!!pendingGust.get(paper)?.active).then(sim=>{const latest=pendingGust.get(paper);if(sim&&latest?.active)sim.gust(latest.vx,latest.vy);});
 }
 
+// Touch has no hover period to prepare the textured sheet. Warm the visible
+// papers after the wall settles so the first finger gesture can deform them.
+export function warmTouchPaperMotion(root:HTMLElement){
+  if(reduced()||!window.matchMedia("(pointer:coarse)").matches)return;
+  const viewport=root.parentElement?.getBoundingClientRect();if(!viewport)return;
+  let warmed=0;
+  for(const paper of root.querySelectorAll<HTMLElement>(":scope > .paper")){
+    const box=paper.getBoundingClientRect();
+    if(box.right<viewport.left||box.left>viewport.right||box.bottom<viewport.top||box.top>viewport.bottom)continue;
+    void paperTexture(paper).catch(()=>{});
+    if(++warmed===3)break;
+  }
+}
+
 export function installPaperMotion(root:HTMLElement):()=>void{
   type Press={paper:HTMLElement;id:number;u:number;v:number;localX:number;localY:number;depth:number;clientX:number;clientY:number;lastX:number;lastY:number;scale:number;cos:number;sin:number;sim:FlexiblePaper|null;deferred:boolean};
   let pressed:Press|null=null;
@@ -74,7 +87,7 @@ export function installPaperMotion(root:HTMLElement):()=>void{
     contact.sim.hold({u:contact.u,v:contact.v,x:ox+(contact.localX+dx-ox)*perspective,y:oy+(contact.localY+dy-oy)*perspective,z});
   }
   function begin(current:Press){current.deferred=false;current.paper.setPointerCapture(current.id);if(current.sim)apply(current);else void simulation(current.paper,()=>pressed===current).then(sim=>{if(pressed===current&&sim){current.sim=sim;apply(current);}});}
-  function move(event:PointerEvent){if(!pressed||pressed.id!==event.pointerId)return;if(event.buttons===0){cancel();return;}pressed.lastX=event.clientX;pressed.lastY=event.clientY;const distance=Math.hypot(event.clientX-pressed.clientX,event.clientY-pressed.clientY);if(pressed.deferred&&distance>5)begin(pressed);if(!pressed.deferred)apply(pressed);if(distance>5){suppressClickUntil=performance.now()+400;event.preventDefault();}}
+  function move(event:PointerEvent){if(!pressed||pressed.id!==event.pointerId)return;if(event.pointerType==="mouse"&&event.buttons===0){cancel();return;}pressed.lastX=event.clientX;pressed.lastY=event.clientY;const distance=Math.hypot(event.clientX-pressed.clientX,event.clientY-pressed.clientY);if(pressed.deferred&&distance>5)begin(pressed);if(!pressed.deferred)apply(pressed);if(distance>5){suppressClickUntil=performance.now()+400;event.preventDefault();}}
   function down(event:PointerEvent){
     if(reduced()||event.button!==0||!(event.target instanceof Element)||event.target.closest(controls))return;
     let paper=paperOf(event.target);
