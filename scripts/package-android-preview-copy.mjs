@@ -35,7 +35,9 @@ function copyGenerated(source,target){
 copyGenerated(project,asciiProject);
 if(sha256(resolve(asciiProject,'app/src/main/jniLibs/arm64-v8a/libpaper_wall_client_lib.so'))!==hash)throw new Error('Staged native library checksum mismatch.');
 console.log('Verified the compiled ARM64 library copy; packaging an equivalent generated project snapshot at an ASCII-only development path.');
-const result=spawnSync('cmd.exe',['/d','/c','gradlew.bat','--console=plain','--no-daemon',...(env.PAPER_ANDROID_BUILD_VERBOSE==='1'?['--info']:[]),':app:assembleUniversalDebug','-PabiList=arm64-v8a','-ParchList=arm64','-PtargetList=aarch64','-x',':app:rustBuildArm64Debug'],{cwd:asciiProject,env,stdio:'inherit',windowsHide:true});
+// Incremental APK packaging can retain unreferenced native-library bytes after a
+// library replacement. Clean only the managed staging project's app output first.
+const result=spawnSync('cmd.exe',['/d','/c','gradlew.bat','--console=plain','--no-daemon',...(env.PAPER_ANDROID_BUILD_VERBOSE==='1'?['--info']:[]),':app:clean',':app:assembleUniversalDebug','-PabiList=arm64-v8a','-ParchList=arm64','-PtargetList=aarch64','-x',':app:rustBuildArm64Debug'],{cwd:asciiProject,env,stdio:'inherit',windowsHide:true});
 if(result.error)throw result.error;
 if(result.status!==0)process.exit(result.status??1);
 const apkPath='app/build/outputs/apk/universal/debug';
