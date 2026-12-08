@@ -1,77 +1,128 @@
 import {useEffect,useRef} from "react";
 
-type Grain={x:number;y:number;size:number;phase:number;pink:boolean;px:number;py:number};
-const fraction=(value:number)=>value-Math.floor(value);
+const vertexSource=`
+attribute vec2 position;
+void main(){gl_Position=vec4(position,0.0,1.0);}
+`;
+
+// A full-screen procedural sand surface. No image or video is downloaded.
+const fragmentSource=`
+precision highp float;
+uniform vec2 resolution;
+uniform vec2 pointer;
+uniform float pointerActive;
+uniform float time;
+
+float hash(vec2 point){return fract(sin(dot(point,vec2(127.1,311.7)))*43758.5453);}
+float strand(float y,float center,float width){float d=(y-center)/width;return exp(-d*d);}
+
+void main(){
+  vec2 uv=gl_FragCoord.xy/resolution;
+  float aspect=resolution.x/resolution.y;
+  vec2 delta=(uv-pointer)*vec2(aspect,1.0);
+  float proximity=exp(-dot(delta,delta)*18.0)*pointerActive;
+
+  // Broad currents bend the whole sand texture. The pointer adds a small eddy.
+  vec2 flow=uv;
+  flow.y+=sin(uv.x*7.0+time*.33+sin(uv.y*4.0-time*.21))*.034;
+  flow.y+=sin(uv.x*13.0-time*.41+uv.y*5.0)*.012;
+  flow.x+=sin(uv.y*8.0+time*.24)*.024+time*.008;
+  flow+=vec2(-delta.y,delta.x)*proximity*.095;
+  flow+=normalize(delta+vec2(.0001))*(proximity*.015);
+
+  vec3 white=vec3(.94,.99,1.0);
+  vec3 sky=vec3(.46,.80,.97);
+  vec3 blue=vec3(.22,.61,.88);
+  float depth=clamp(uv.x*.52+(1.0-uv.y)*.42,0.0,1.0);
+  vec3 color=mix(white,sky,depth*.86);
+  color=mix(color,blue,clamp(depth-.47,0.0,1.0)*.42);
+
+  float tide=sin(flow.y*15.5+sin(flow.x*6.0+time*.18)*.83);
+  float undertow=sin(flow.y*30.0-flow.x*4.0-time*.29);
+  color=mix(color,white,smoothstep(.05,.95,tide)*.31);
+  color=mix(color,sky,smoothstep(.44,.98,undertow)*.16);
+  color+=vec3(.035,.055,.065)*proximity;
+
+  // Nearly every small cell carries a subpixel grain: the surface stays dense.
+  vec2 cell=flow*resolution/2.35;
+  vec2 id=floor(cell);
+  vec2 local=fract(cell)-.5;
+  float seed=hash(id);
+  float radius=mix(.22,.48,hash(id+vec2(19.7,42.3)));
+  float grain=(1.0-smoothstep(radius-.09,radius+.09,length(local)))*step(.065,seed);
+  vec3 grainColor=mix(vec3(.18,.56,.83),white,hash(id+vec2(9.3,7.7)));
+  color=mix(color,grainColor,grain*.29);
+
+  // Three hot-pink currents are accents, with a fine granular edge.
+  float line1=.18+.035*sin(flow.x*5.5+time*.23)+.012*sin(flow.x*13.0-time*.19);
+  float line2=.40+.045*sin(flow.x*4.8-time*.20+1.7);
+  float line3=.91+.032*sin(flow.x*6.0+time*.16+3.0);
+  float pinkLine=max(strand(flow.y,line1,.0025),max(strand(flow.y,line2,.0024),strand(flow.y,line3,.0025)));
+  float pinkGlow=max(strand(flow.y,line1,.014),max(strand(flow.y,line2,.013),strand(flow.y,line3,.014)));
+  vec3 hotPink=vec3(.97,.20,.52);
+  color=mix(color,hotPink,clamp(pinkLine*.42+pinkGlow*.09+grain*pinkGlow*.18,0.0,.62));
+
+  float fine=hash(floor(gl_FragCoord.xy*1.07))-.5;
+  color+=fine*.014;
+  gl_FragColor=vec4(clamp(color,0.0,1.0),.94);
+}
+`;
+
+function shader(gl:WebGLRenderingContext,type:number,source:string){
+  const item=gl.createShader(type);if(!item)return null;
+  gl.shaderSource(item,source);gl.compileShader(item);
+  if(gl.getShaderParameter(item,gl.COMPILE_STATUS))return item;
+  gl.deleteShader(item);return null;
+}
 
 export default function AccountSky(){
   const canvasRef=useRef<HTMLCanvasElement>(null);
   useEffect(()=>{
-    const canvas=canvasRef.current,root=canvas?.parentElement,context=canvas?.getContext("2d");
-    if(!canvas||!root||!context)return;
-    const coarse=matchMedia("(pointer:coarse)").matches;
-    const reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
-    const count=coarse?55:130,grains:Grain[]=Array.from({length:count},(_,index)=>{
-      const x=fraction((index+1)*.61803398875),y=fraction((index+1)*.75487766625);
-      return {x,y,size:1.5+fraction(index*.317)*2.8,phase:index*.71,pink:index%7===0,px:0,py:0};
-    });
+    const canvas=canvasRef.current,root=canvas?.parentElement;
+    if(!canvas||!root)return;
+    const gl=canvas.getContext("webgl",{alpha:true,antialias:false,powerPreference:"low-power"});
+    if(!gl)return; // The CSS ocean gradient remains visible on WebGL-free devices.
+    const vertex=shader(gl,gl.VERTEX_SHADER,vertexSource),fragment=shader(gl,gl.FRAGMENT_SHADER,fragmentSource);
+    if(!vertex||!fragment)return;
+    const program=gl.createProgram();if(!program)return;
+    gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return;}
+    gl.useProgram(program);
+    const buffer=gl.createBuffer();if(!buffer)return;
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    const position=gl.getAttribLocation(program,"position");
+    gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+    const resolution=gl.getUniformLocation(program,"resolution"),pointerLocation=gl.getUniformLocation(program,"pointer");
+    const activeLocation=gl.getUniformLocation(program,"pointerActive"),timeLocation=gl.getUniformLocation(program,"time");
+    const coarse=matchMedia("(pointer:coarse)").matches,reduced=matchMedia("(prefers-reduced-motion:reduce)").matches;
+    const pointer={x:.35,y:.58,active:false};
     let width=0,height=0,frame=0,last=0;
-    const pointer={x:0,y:0,active:false};
     function resize(){
-      width=canvas!.clientWidth;height=canvas!.clientHeight;
-      const ratio=Math.min(coarse?1.5:2,devicePixelRatio||1);
-      canvas!.width=Math.round(width*ratio);canvas!.height=Math.round(height*ratio);
-      context!.setTransform(ratio,0,0,ratio,0,0);
-      for(const grain of grains){grain.px=grain.x*width;grain.py=grain.y*height;}
+      const ratio=Math.min(coarse?1:1.5,devicePixelRatio||1);
+      width=Math.round(canvas!.clientWidth*ratio);height=Math.round(canvas!.clientHeight*ratio);
+      canvas!.width=width;canvas!.height=height;gl!.viewport(0,0,width,height);
     }
     function draw(time:number){
       if(!width||!height)return;
-      context!.clearRect(0,0,width,height);
-      for(let index=0;index<grains.length;index++){
-        const grain=grains[index];
-        const flowX=Math.sin(time*.00047+grain.phase)*13+Math.sin(grain.y*12+time*.00024)*13;
-        const flowY=(time*(.008+grain.size*.003)+Math.cos(time*.00043+grain.phase)*12)%(height+80)-40;
-        const baseX=grain.x*width+flowX,baseY=(grain.y*height+flowY+height+80)%(height+80)-40;
-        let targetX=baseX,targetY=baseY;
-        if(pointer.active){
-          const dx=baseX-pointer.x,dy=baseY-pointer.y,distance=Math.hypot(dx,dy),reach=190;
-          if(distance<reach){const force=(1-distance/reach)**2;
-            targetX+=(dx/(distance||1)*54-dy/(distance||1)*27)*force;
-            targetY+=(dy/(distance||1)*54+dx/(distance||1)*27)*force;
-          }
-        }
-        if(Math.abs(grain.py-targetY)>height*.7){grain.px=targetX;grain.py=targetY;}
-        grain.px+=(targetX-grain.px)*.13;grain.py+=(targetY-grain.py)*.13;
-        const pink=grain.pink;
-        context!.fillStyle=pink?"rgba(243,67,139,.76)":index%3===0?"rgba(255,255,255,.85)":"rgba(38,139,205,.53)";
-        context!.beginPath();context!.arc(grain.px,grain.py,grain.size,0,Math.PI*2);context!.fill();
-        if(index%6===0){
-          context!.strokeStyle=pink?"rgba(243,67,139,.25)":"rgba(255,255,255,.43)";
-          context!.lineWidth=1;context!.beginPath();context!.moveTo(grain.px-11,grain.py+4);context!.lineTo(grain.px-2,grain.py+1);context!.stroke();
-        }
-      }
-      for(let index=0;index<17;index++){
-        const x=fraction((index+1)*.41176)*width+Math.sin(time*.00032+index)*15;
-        const y=fraction((index+1)*.73205)*height+Math.cos(time*.00034+index)*14;
-        const dx=x-pointer.x,dy=y-pointer.y,distance=Math.hypot(dx,dy);
-        const push=pointer.active&&distance<260?(1-distance/260)*60:0;
-        const px=x+(dx/(distance||1))*push,py=y+(dy/(distance||1))*push;
-        const size=index%4===0?24:13;
-        context!.save();context!.translate(px,py);context!.rotate(Math.sin(time*.0005+index)*.25+index*.7);
-        context!.fillStyle=index%5===0?"rgba(255,101,163,.22)":"rgba(255,255,255,.32)";
-        context!.strokeStyle=index%5===0?"rgba(243,67,139,.39)":"rgba(71,164,214,.32)";
-        context!.lineWidth=1;context!.fillRect(-size/2,-size*.7,size,size*1.4);context!.strokeRect(-size/2,-size*.7,size,size*1.4);
-        context!.restore();
-      }
+      gl!.uniform2f(resolution,width,height);
+      gl!.uniform2f(pointerLocation,pointer.x,pointer.y);
+      gl!.uniform1f(activeLocation,pointer.active?1:0);
+      gl!.uniform1f(timeLocation,time*.001);
+      gl!.drawArrays(gl!.TRIANGLE_STRIP,0,4);
     }
-    function tick(time:number){frame=0;if(document.hidden)return;if(!coarse||time-last>30){draw(time);last=time;}if(!reduced)frame=requestAnimationFrame(tick);}
-    const move=(event:PointerEvent)=>{const box=root!.getBoundingClientRect();pointer.x=event.clientX-box.left;pointer.y=event.clientY-box.top;pointer.active=true;};
+    function tick(now:number){frame=0;if(document.hidden)return;if(!coarse||now-last>32){draw(now);last=now;}if(!reduced)frame=requestAnimationFrame(tick);}
+    const move=(event:PointerEvent)=>{const box=root.getBoundingClientRect();pointer.x=(event.clientX-box.left)/box.width;pointer.y=1-(event.clientY-box.top)/box.height;pointer.active=true;};
     const leave=()=>{pointer.active=false;};
+    const visible=()=>{if(!document.hidden&&!reduced&&!frame)frame=requestAnimationFrame(tick);};
     resize();if(reduced)draw(0);else frame=requestAnimationFrame(tick);
     if(!coarse&&!reduced){root.addEventListener("pointermove",move,{passive:true});root.addEventListener("pointerleave",leave);}
-    window.addEventListener("resize",resize);
-    const visibility=()=>{if(!document.hidden&&!reduced&&!frame)frame=requestAnimationFrame(tick);};
-    document.addEventListener("visibilitychange",visibility);
-    return()=>{cancelAnimationFrame(frame);document.removeEventListener("visibilitychange",visibility);window.removeEventListener("resize",resize);root.removeEventListener("pointermove",move);root.removeEventListener("pointerleave",leave);};
+    window.addEventListener("resize",resize);document.addEventListener("visibilitychange",visible);
+    return()=>{
+      cancelAnimationFrame(frame);window.removeEventListener("resize",resize);document.removeEventListener("visibilitychange",visible);
+      root.removeEventListener("pointermove",move);root.removeEventListener("pointerleave",leave);
+      gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vertex);gl.deleteShader(fragment);
+    };
   },[]);
   return <canvas ref={canvasRef} className="account-sky" aria-hidden="true"/>;
 }
