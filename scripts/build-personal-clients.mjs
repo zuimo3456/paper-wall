@@ -50,9 +50,10 @@ function collect(platform){
   const from=resolve(snapshot,'outputs/clients',`${platform}-personal`),to=resolve(destinationRoot,`${platform}-personal`);
   mkdirSync(to,{recursive:true});
   for(const file of readdirSync(from,{withFileTypes:true}))if(file.isFile())copyFileSync(resolve(from,file.name),resolve(to,file.name));
+  const platformManifest=resolve(to,'source-manifest.json');copyFileSync(resolve(snapshot,'source-manifest.json'),platformManifest);
   const path=resolve(to,'build-report.json'),report=JSON.parse(readFileSync(path,'utf8'));
   report.installer=resolve(to,relative(from,report.installer));
-  report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(destinationRoot,'personal-source-manifest.json');
+  report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=platformManifest;
   report.applicationId=manifest.applicationId;report.scope='Private owner-only daily-use candidate; manual acceptance pending';
   writeFileSync(path,JSON.stringify(report,null,2)+'\n');
   console.log(`Collected ${platform} personal candidate: ${report.installer}`);

@@ -3,6 +3,7 @@ import Wall from "../app/wall";
 import {OfflineWall,type SyncState} from "./offline-wall";
 import {privateWallStore,readIdentity,rememberIdentity,erasePrivateWall} from "./offline-store";
 import {apiFetch,accountCallback,nativeClient,saveNativeExport} from "./transport";
+import AccountSky from "./account-sky";
 type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
 type Runtime={stage:"local-preview"|"controlled"|"owner-only";emailMode:"local-preview"|"disabled"|"ses";accountOperationsEnabled:boolean;icpNumber?:string};
@@ -174,7 +175,23 @@ function FilingLink({number}:{number?:string}){
 }
 
 function AccountFrame({children,icpNumber}:{children:ReactNode;icpNumber?:string}){
-  return <main className="account-page"><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label"><span className="preview-spark" aria-hidden="true">✳</span> 我的私人事项墙</span></header>
+  const page=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const root=page.current;if(!root||!matchMedia("(pointer:fine)").matches||matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+    let x=root.clientWidth*.36,y=root.clientHeight*.42,tx=x,ty=y,frame=0;
+    const paint=()=>{
+      x+=(tx-x)*.13;y+=(ty-y)*.13;
+      root.style.setProperty("--pointer-x",`${x}px`);root.style.setProperty("--pointer-y",`${y}px`);
+      root.style.setProperty("--drift-x",`${((x/root.clientWidth)-.5)*92}px`);
+      root.style.setProperty("--drift-y",`${((y/root.clientHeight)-.5)*58}px`);
+      frame=Math.abs(tx-x)+Math.abs(ty-y)>.35?requestAnimationFrame(paint):0;
+    };
+    const move=(event:PointerEvent)=>{const box=root.getBoundingClientRect();tx=event.clientX-box.left;ty=event.clientY-box.top;if(!frame)frame=requestAnimationFrame(paint);};
+    const leave=()=>{tx=root.clientWidth*.36;ty=root.clientHeight*.42;if(!frame)frame=requestAnimationFrame(paint);};
+    root.addEventListener("pointermove",move,{passive:true});root.addEventListener("pointerleave",leave);
+    return()=>{root.removeEventListener("pointermove",move);root.removeEventListener("pointerleave",leave);cancelAnimationFrame(frame);};
+  },[]);
+  return <main ref={page} className="account-page"><div className="account-ambient" aria-hidden="true"><span className="ambient-sheet sheet-one"/><span className="ambient-sheet sheet-two"/><span className="ambient-sheet sheet-three"/><span className="ambient-orbit orbit-one"/><span className="ambient-orbit orbit-two"/><span className="ambient-spark spark-one"/><span className="ambient-spark spark-two"/><span className="ambient-spark spark-three"/><span className="ambient-spark spark-four"/><span className="ambient-spark spark-five"/></div><AccountSky/><header className="account-header"><a className="brand" href="/" aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="preview-label"><span className="preview-spark" aria-hidden="true">✳</span> 我的私人事项墙</span></header>
     <section className="account-scene" aria-label="纸上介绍"><p className="scene-eyebrow"><span aria-hidden="true"/> A QUIETER PLACE TO BEGIN</p><h1>把想做的事，<br/><em>放在看得见的地方。</em></h1><p className="scene-caption">一个念头，一张纸。<br/>让每一步，都有可以落下的位置。</p><div className="scene-notes" aria-hidden="true"><div className="scene-note note-one"><i/><small>ONE THING AT A TIME</small><strong>今天的一小步</strong><span>○ &nbsp;把想法贴上墙</span><span>○ &nbsp;给计划留一点空白</span><em>take your time</em></div><div className="scene-note note-two"><i/><small>LITTLE STEPS, BIG THINGS</small><strong>想做的事</strong><span>一个念头</span><b>↓</b><span>一小步行动</span></div></div><p className="scene-signature">PAPER WALL <span>·</span> 让计划慢慢发生</p></section>{children}<footer className="account-footer"><span>把生活，慢慢安排好。</span>{icpNumber?<FilingLink number={icpNumber}/>:<span>纸上 · 私人事项墙</span>}</footer></main>;
 }
 
