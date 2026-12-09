@@ -1,8 +1,5 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from "react";
 import Wall from "../app/wall";
-import {OfflineWall,type SyncState} from "./offline-wall";
-import {privateWallStore,readIdentity,rememberIdentity,erasePrivateWall} from "./offline-store";
-import {apiFetch,accountCallback,nativeClient,saveNativeExport} from "./transport";
 import AccountAtmosphere from "./account-atmosphere";
 type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
@@ -19,15 +16,13 @@ const messages:Record<string,string>={
 };
 class AuthError extends Error{constructor(public code:string,message:string){super(message);}}
 async function request(path:string,body?:unknown){
-  const response=await apiFetch(`/api/auth/${path}`,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(12000),...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
-  if(response.status>=500)throw new TypeError("Service temporarily unavailable");
+  const response=await fetch(`/api/auth/${path}`,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",...(body===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
   const data=await response.json() as AuthResponse;
   if(!response.ok)throw new AuthError(data?.code||"",messages[data?.code||""]||(response.status===429?messages.TOO_MANY_REQUESTS:"暂时无法完成，请检查输入后重试。"));
   return data;
 }
 async function readRuntime():Promise<Runtime>{
-  const response=await apiFetch("/api/runtime",{credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(12000)});
-  if(response.status>=500)throw new TypeError("Runtime unavailable");
+  const response=await fetch("/api/runtime",{credentials:"same-origin",cache:"no-store"});
   if(!response.ok)throw new Error("Runtime unavailable");
   const value=await response.json() as Partial<Runtime>|null;
   if(!["local-preview","controlled","owner-only"].includes(value?.stage||"")||!["local-preview","disabled","ses"].includes(value?.emailMode||"")||typeof value?.accountOperationsEnabled!=="boolean")throw new Error("Invalid runtime response");
@@ -39,59 +34,30 @@ export default function AccountsApp(){
   const [runtime,setRuntime]=useState<Runtime|null>(null);
   const [leaving,setLeaving]=useState(false),[accountNotice,setAccountNotice]=useState("");
   const [settings,setSettings]=useState(false);
-  const client=useRef<OfflineWall|null>(null);
   const [link,setLink]=useState(()=>{const url=new URL(window.location.href);return {reset:url.pathname==="/account/reset",token:url.searchParams.get("token")||"",error:url.searchParams.has("error"),verified:url.pathname==="/account/verified"};});
   const sequence=useRef(0),channel=useRef<BroadcastChannel|null>(null);
   const refresh=useCallback(async()=>{
     const current=++sequence.current;
-    let identifiedUserId:string|undefined,availableRuntime:Runtime|undefined;
-    try{
-      const [session,configuration]=await Promise.allSettled([request("get-session"),readRuntime()]);
-      if(current!==sequence.current)return;
-      if(configuration.status==="fulfilled")availableRuntime=configuration.value;
-      if(session.status==="fulfilled")identifiedUserId=session.value?.user?.id;
-      if(session.status==="fulfilled"&&(!session.value?.user||!session.value.user.emailVerified)){
-        await rememberIdentity(null);if(current!==sequence.current)return;
-        setUser(null);setRuntime(configuration.status==="fulfilled"?configuration.value:null);setError("");
-        if(session.value?.user)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");return;
-      }
-      if(session.status==="rejected")throw session.reason;
-      if(configuration.status==="rejected")throw configuration.reason;
-      const verified=session.value!.user!;
-      await rememberIdentity({user:verified,runtime:configuration.value});if(current!==sequence.current)return;
-      setRuntime(configuration.value);setUser(verified);setError("");
-    }
-    catch(e){
-      if(current!==sequence.current)return;
-      const cached=e instanceof TypeError||(e instanceof DOMException&&e.name==="TimeoutError")?await readIdentity().catch(()=>null):null;
-      if(current!==sequence.current)return;
-      if(availableRuntime?.stage==="controlled"){
-        setUser(null);setRuntime(availableRuntime);setError("");
-      }else if(cached?.user.emailVerified&&cached.runtime.stage!=="controlled"&&(!identifiedUserId||cached.user.id===identifiedUserId)){
-        setUser(cached.user);setRuntime(cached.runtime);setError("");
-      }else{setRuntime(null);setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
-    }
+    try{const [data,config]=await Promise.all([request("get-session"),readRuntime()]);if(current!==sequence.current)return;setRuntime(config);setUser(data?.user?.emailVerified?data.user:null);setError("");if(data?.user&&!data.user.emailVerified)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");}
+    catch{if(current!==sequence.current)return;setRuntime(null);setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
     finally{if(current===sequence.current)setLoading(false);}
   },[]);
-  const expired=useCallback(()=>{++sequence.current;void rememberIdentity(null);setUser(null);setLoading(false);setAccountNotice("登录状态已失效，本机修改已保留。请用原账号重新登录后同步。");},[]);
+  const expired=useCallback(()=>{++sequence.current;setUser(null);setLoading(false);setAccountNotice("登录状态已失效，请重新登录。");},[]);
   useEffect(()=>{
     if(window.location.search)window.history.replaceState(null,"",window.location.pathname);
     let disposed=false;const invalidate=()=>{++sequence.current;};
     queueMicrotask(()=>{if(!disposed)void refresh();});
     const visible=()=>{if(document.visibilityState==="visible")void refresh();};
-    window.addEventListener("focus",visible);window.addEventListener("online",visible);document.addEventListener("visibilitychange",visible);
+    window.addEventListener("focus",visible);document.addEventListener("visibilitychange",visible);
     if("BroadcastChannel" in window){const c=new BroadcastChannel("paper-account-session");channel.current=c;c.onmessage=()=>{++sequence.current;setUser(null);setLoading(true);void refresh();};}
-    return()=>{disposed=true;invalidate();window.removeEventListener("focus",visible);window.removeEventListener("online",visible);document.removeEventListener("visibilitychange",visible);channel.current?.close();channel.current=null;};
+    return()=>{disposed=true;invalidate();window.removeEventListener("focus",visible);document.removeEventListener("visibilitychange",visible);channel.current?.close();channel.current=null;};
   },[refresh]);
   async function signedIn(){setAccountNotice("");await refresh();channel.current?.postMessage("changed");}
-  function deleted(){if(user)void erasePrivateWall(user.id);++sequence.current;setUser(null);setSettings(false);setAccountNotice("账号已注销，墙上的事项已删除。");channel.current?.postMessage("changed");}
+  function deleted(){++sequence.current;setUser(null);setSettings(false);setAccountNotice("账号已注销，墙上的事项已删除。");channel.current?.postMessage("changed");}
   async function signOut(){
     setLeaving(true);setAccountNotice("");
-    try{
-      if(client.current){await client.current.sync();if(client.current.status.pending)throw new Error("还有修改保存在这台设备，请先联网并处理同步冲突，再退出登录。");}
-      await request("sign-out",{});await rememberIdentity(null);++sequence.current;setUser(null);channel.current?.postMessage("changed");
-    }
-    catch(e){setAccountNotice(e instanceof TypeError?"退出登录需要联网，请连接网络后重试。":e instanceof Error?e.message:"暂时无法退出，请检查服务后重试。");}
+    try{await request("sign-out",{});++sequence.current;setUser(null);channel.current?.postMessage("changed");}
+    catch{setAccountNotice("暂时无法退出，请检查服务后重试。");}
     finally{setLeaving(false);}
   }
   if(loading)return <main className="account-loading"><span className="loading-paper" aria-hidden="true"/><p role="status">正在打开你的墙…</p></main>;
@@ -99,33 +65,12 @@ export default function AccountsApp(){
   const ownerOnly=runtime?.stage==="owner-only";
   if(link.reset&&runtime&&!ownerOnly)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
   if(user)return <div className="account-wall" data-account-id={user.id}>
-    <PrivateWall key={user.id} user={user} onUnauthorized={expired} clientRef={client} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>setSettings(true)}>账号</button><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
-    {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber} client={client.current}/>:null}
+    <Wall key={user.id} onUnauthorized={expired} accountControls={<div className="account-tools"><span title={user.email}>{user.name}的墙</span><button type="button" onClick={()=>setSettings(true)}>账号</button><button type="button" onClick={()=>void signOut()} disabled={leaving}>{leaving?"正在退出…":"退出登录"}</button></div>}/>
+    {settings?<AccountSettings user={user} onClose={()=>setSettings(false)} onDeleted={deleted} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>:null}
     {accountNotice?<div className="account-message" role="alert">{accountNotice}</div>:null}
   </div>;
   return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
 }
-function PrivateWall({user,onUnauthorized,accountControls,clientRef}:{user:User;onUnauthorized:()=>void;accountControls:ReactNode;clientRef:{current:OfflineWall|null}}){
-  const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher:apiFetch}));
-  const [status,setStatus]=useState<SyncState>(source.status),[conflictsOpen,setConflictsOpen]=useState(false),[error,setError]=useState("");
-  useEffect(()=>{
-    clientRef.current=source;
-    const unsubscribe=source.subscribe(()=>{setStatus(source.status);if(source.status.phase==="unauthorized")onUnauthorized();});
-    const online=()=>{void source.sync();};const offline=()=>{void source.sync();};
-    window.addEventListener("online",online);window.addEventListener("offline",offline);
-    return()=>{unsubscribe();source.close();if(clientRef.current===source)clientRef.current=null;window.removeEventListener("online",online);window.removeEventListener("offline",offline);};
-  },[source,clientRef,onUnauthorized]);
-  const label=status.phase==="offline"?(status.pending?`离线 · ${status.pending} 项已存本机`:"离线 · 已存本机"):status.phase==="syncing"?"正在同步":status.conflicts.length?`${status.conflicts.length} 项需核对`:status.pending?`${status.pending} 项待同步`:status.lastSync?"已同步":"正在打开墙面";
-  async function resolve(id:string,choice:"local"|"remote",token:string){try{await source.resolve(id,choice,token);setError("");}catch(e){setError(e instanceof Error?e.message:"暂时无法处理，请重试。");}}
-  return <>
-    <Wall dataSource={source} syncLabel={label} accountControls={accountControls}/>
-    {status.conflicts.length?<button className="sync-conflict-button" onClick={()=>setConflictsOpen(true)}>另一台设备也修改了 {status.conflicts.length} 条内容，点此核对</button>:null}
-    {status.phase==="error"?<div className="account-message" role="alert">{status.message}<button onClick={()=>void source.sync()}>重试同步</button></div>:null}
-    {conflictsOpen&&status.conflicts.length?<ConflictDialog onClose={()=>setConflictsOpen(false)}><h2>选择这条事项的内容</h2><p>两份修改都已保留在这台设备。确认后，将采用所选内容；其他事项继续同步。</p>{status.conflicts.map(conflict=><section className="sync-conflict" key={conflict.local.id}><h3>{conflict.local.title}</h3><div className="sync-comparison"><div><strong>这台设备的修改</strong><ConflictContent item={conflict.local}/><button onClick={()=>void resolve(conflict.local.id,"local",conflict.token)}>采用本机内容</button></div><div><strong>云端的内容</strong>{conflict.remote?<ConflictContent item={conflict.remote}/>:<p>云端没有这条事项</p>}<button onClick={()=>void resolve(conflict.local.id,"remote",conflict.token)}>采用云端内容</button></div></div></section>)}{error?<p role="alert">{error}</p>:null}</ConflictDialog>:null}
-  </>;
-}
-function ConflictContent({item}:{item:import("../lib/wall-model").WallItem}){return <><p>{item.title}</p>{item.kind!=="layout"?<p className="sync-conflict-text">{item.note}</p>:<p>位置：{item.x}，{item.y}</p>}{item.kind==="paper"?<ol>{item.stages.map(stage=><li key={stage.id}>{stage.done?"✓ ":"○ "}{stage.text}</li>)}</ol>:null}{item.kind!=="layout"?<small>{item.archivedAt?"已归档":"未归档"}{item.kind==="paper"?` · 位置 ${item.x}，${item.y}`:""}</small>:null}</>;}
-function ConflictDialog({children,onClose}:{children:ReactNode;onClose:()=>void}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className="account-settings sync-conflicts"><button className="sync-conflicts-close" aria-label="关闭同步核对" onClick={onClose}>×</button>{children}</dialog>;}
 function Login({onSignedIn,connectionError,notice,retry,emailMode,ownerOnly,icpNumber}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void;emailMode:Runtime["emailMode"];ownerOnly:boolean;icpNumber?:string}){
   const [mode,setMode]=useState<"login"|"register"|"forgot"|"verify">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false),[sent,setSent]=useState("");
@@ -137,10 +82,10 @@ function Login({onSignedIn,connectionError,notice,retry,emailMode,ownerOnly,icpN
     try{
       setSent("");
       if(emailOnly){
-        await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:await accountCallback("/account/reset")}:{callbackURL:await accountCallback("/account/verified")})});
+        await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:`${location.origin}/account/reset`}:{callbackURL:`${location.origin}/account/verified`})});
         setSent(emailMode==="local-preview"?(mode==="forgot"?"如果这个邮箱已注册，重设密码邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。":"如果这个邮箱需要验证，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。"):(mode==="forgot"?"已提交请求。如果这个邮箱已注册且符合发送条件，请查收重设密码邮件。链接30分钟内有效。":"已提交请求。如果这个邮箱需要验证且符合发送条件，请查收验证邮件。链接30分钟内有效。"));
       }else if(register){
-        await request("sign-up/email",{email:email.trim(),password,name:name.trim(),callbackURL:await accountCallback("/account/verified")});
+        await request("sign-up/email",{email:email.trim(),password,name:name.trim(),callbackURL:`${location.origin}/account/verified`});
         setPassword("");setMode("verify");setSent(emailMode==="local-preview"?"如果这个邮箱可以注册，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到；验证后再回来登录。":"已提交注册请求。如果邮箱可以注册且符合发送条件，请查收验证邮件，验证后再回来登录。");
       }else{await request("sign-in/email",{email:email.trim(),password,rememberMe:true});setPassword("");await onSignedIn();}
     }catch(e){if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");setPassword("");}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
@@ -188,15 +133,11 @@ function ResetPassword({token,onReturn}:{token:string;onReturn:(message:string)=
   return <AccountFrame><section className="account-card" aria-labelledby="reset-title"><span className="account-tape" aria-hidden="true"/><p className="card-eyebrow">A FRESH START <span>✳</span></p><h2 id="reset-title">重设我的密码</h2><p className="account-description">墙上的计划会保留，只换一把钥匙。</p>{token?<form onSubmit={event=>void submit(event)}><label className="account-field"><span>新密码<small>至少10个字符</small></span><input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label><label className="account-field"><span>再填写一次</span><input type="password" autoComplete="new-password" value={again} onChange={e=>setAgain(e.target.value)} minLength={10} maxLength={128} required disabled={busy}/></label>{error?<p className="account-error" role="alert">{error}</p>:null}<p className="account-description">更新后，所有设备都需要重新登录。</p><button type="submit" className="account-submit primary" disabled={busy}>{busy?"正在更新…":"保存新密码"}<span>↗</span></button></form>:<p className="account-error" role="alert">链接已失效或过期，请返回登录页重新发送找回密码邮件。</p>}<div className="account-help"><button type="button" disabled={busy} onClick={()=>onReturn("")}>返回登录</button></div></section></AccountFrame>;
 }
 
-function AccountSettings({user,onClose,onDeleted,ownerOnly,icpNumber,client}:{user:User;onClose:()=>void;onDeleted:()=>void;ownerOnly:boolean;icpNumber?:string;client:OfflineWall|null}){
+function AccountSettings({user,onClose,onDeleted,ownerOnly,icpNumber}:{user:User;onClose:()=>void;onDeleted:()=>void;ownerOnly:boolean;icpNumber?:string}){
   const dialog=useRef<HTMLDialogElement>(null),submitting=useRef(false);
   const [password,setPassword]=useState(""),[confirmation,setConfirmation]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
   useEffect(()=>{const modal=dialog.current;modal?.showModal();return()=>modal?.close();},[]);
-  async function exportWall(){if(submitting.current||!client)return;submitting.current=true;setBusy(true);setError("");try{
-    const items=await client.snapshot();const contents=JSON.stringify({format:"paper-wall-export-v1",exportedAt:new Date().toISOString(),pendingSync:client.status.pending,items},null,2);
-    if(nativeClient){const saved=await saveNativeExport(contents);setNotice(saved?"已保存导出文件，包含这台设备上尚未同步的修改。":"已取消导出。");return;}
-    const url=URL.createObjectURL(new Blob([contents],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="paper-wall.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);setNotice("已发起下载，包含这台设备上尚未同步的修改。请确认文件已保存。");
-  }catch(e){setError(e instanceof Error?e.message:"暂时无法导出。");}finally{submitting.current=false;setBusy(false);}}
+  async function exportWall(){if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{const session=await request("get-session");if(session?.user?.id!==user.id||!session.user.emailVerified)throw new Error("暂时无法导出，请重新登录后再试。");const a=document.createElement("a");a.href="/api/export";a.download="paper-wall.json";document.body.appendChild(a);a.click();a.remove();setNotice("已发起下载，请确认文件已保存。");}catch(e){setError(e instanceof Error?e.message:"暂时无法导出。");}finally{submitting.current=false;setBusy(false);}}
   async function remove(event:FormEvent){event.preventDefault();if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{await request("delete-user",{password,confirmation});setPassword("");onDeleted();}catch(e){setError(e instanceof Error?e.message:"暂时无法注销账号。");}finally{submitting.current=false;setBusy(false);}}
   return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}{ownerOnly?null:<small>邮箱已验证</small>}</p><section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section>{ownerOnly?<p><FilingLink number={icpNumber}/></p>:<section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>}{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
 }
