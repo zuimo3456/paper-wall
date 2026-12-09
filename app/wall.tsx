@@ -2,12 +2,11 @@
 
 import { useState, useRef, useEffect, useCallback, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { withoutServerFields, RECENT_LAYOUT_ID, type SavedItem, type SavedContentItem, type WallLayout, type WallItem, type Paper, type Todo } from "../lib/wall-model";
-import { installPaperMotion, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion } from "../lib/paper-motion";
+import { installPaperMotion, dragPaperMotion, releasePaper, peelPaper } from "../lib/paper-motion";
 import { newId } from "../lib/new-id";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
 import {paperBounds,findEmptyPosition,type Bounds,type Position} from "../lib/paper-placement";
-import type {WallSource} from "../lib/wall-source";
 const ITEMS_URL=(import.meta.env.VITE_WALL_API_BASE||"").replace(/\/$/,"")+"/api/items";
 
 type View = { x: number; y: number; scale: number };
@@ -28,7 +27,7 @@ const paperColors = [{id:"linen",label:"米白"},{id:"butter",label:"浅黄"},{i
 const now = () => Date.now();
 function today() {return new Intl.DateTimeFormat("zh-CN",{month:"long",day:"numeric",weekday:"long"}).format(new Date());}
 
-export default function Wall({accountControls,onUnauthorized,dataSource,syncLabel}:{accountControls?:ReactNode;onUnauthorized?:()=>void;dataSource?:WallSource;syncLabel?:string}={}) {
+export default function Wall({accountControls,onUnauthorized}:{accountControls?:ReactNode;onUnauthorized?:()=>void}={}) {
   const unauthorizedRef=useRef(onUnauthorized);unauthorizedRef.current=onUnauthorized;
   const [items,setItems]=useState<SavedItem[]>([]);
   const itemsRef=useRef(items); itemsRef.current=items;
@@ -61,38 +60,20 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
   const initialView=useRef(false);
   const placementQueue=useRef<Promise<void>>(Promise.resolve());
   useEffect(()=>{if(plane.current)return installPaperMotion(plane.current);},[]);
-  useEffect(()=>{
-    if(!loaded||!plane.current)return;
-    const timer=window.setTimeout(()=>{if(plane.current)warmTouchPaperMotion(plane.current);},280);
-    return()=>window.clearTimeout(timer);
-  },[loaded,items]);
 
   const refresh=useCallback(async(quiet=false)=>{
     if(pendingRef.current.size || gesture.current) return;
     const seq=++readSeq.current;
     try {
       if(!quiet) setSync("loading");
-      let data:{items:SavedItem[];error?:string};
-      if(dataSource)data={items:await dataSource.read()};
-      else{
-        const response=await fetch(ITEMS_URL,{cache:"no-store"});
-        if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录");}
-        data=await response.json() as {items:SavedItem[];error?:string};
-        if(!response.ok)throw new Error(data.error || "无法读取墙面");
-      }
+      const response=await fetch(ITEMS_URL,{cache:"no-store"});
+      if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录");}
+      const data=await response.json() as {items:SavedItem[];error?:string};
+      if(!response.ok)throw new Error(data.error || "无法读取墙面");
       if(seq!==readSeq.current || pendingRef.current.size || gesture.current)return;
       itemsRef.current=data.items;setItems(data.items);setLoaded(true);setSync("saved");setError("");return data.items as SavedItem[];
     } catch(e) {setSync("error");setError(e instanceof Error?e.message:"无法连接，请重试");}
-  },[dataSource]);
-
-  useEffect(()=>{
-    if(!dataSource)return;
-    const update=()=>{const seq=readSeq.current;void dataSource.snapshot().then(next=>{
-      if(seq!==readSeq.current||pendingRef.current.size||gesture.current)return;
-      itemsRef.current=next;setItems(next);setLoaded(true);
-    }).catch(()=>{});};
-    update();return dataSource.subscribe(update);
-  },[dataSource]);
+  },[]);
 
   useEffect(()=>{
     setDate(today());
@@ -118,14 +99,10 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     let conflict=false;
     try {
       const previous=itemsRef.current.find(i=>i.id===item.id);
-      let data:{item:SavedItem;error?:string};
-      if(dataSource)data={item:await dataSource.save(item,revision??previous?.revision??0)};
-      else{
-        const response=await fetch(ITEMS_URL,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({item,revision:revision ?? previous?.revision ?? 0})});
-        if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录，本次操作尚未保存");}
-        data=await response.json() as {item:SavedItem;error?:string};
-        if(!response.ok){conflict=response.status===409;throw new Error(data.error || "保存失败，请重试");}
-      }
+      const response=await fetch(ITEMS_URL,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({item,revision:revision ?? previous?.revision ?? 0})});
+      if(response.status===401){unauthorizedRef.current?.();throw new Error("请重新登录，本次操作尚未保存");}
+      const data=await response.json() as {item:SavedItem;error?:string};
+      if(!response.ok){conflict=response.status===409;throw new Error(data.error || "保存失败，请重试");}
       const current=itemsRef.current,found=current.some(i=>i.id===item.id),next=found?current.map(i=>i.id===item.id?data.item:i):[...current,data.item];itemsRef.current=next;setItems(next);
       setSync("saved");return data.item;
     } catch(e) {
@@ -133,7 +110,6 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     } finally {
       pendingRef.current.delete(item.id);setPending(new Set(pendingRef.current));
       if(pendingRef.current.size)setSync("saving");
-      if(dataSource&&!pendingRef.current.size){const latest=await dataSource.snapshot();itemsRef.current=latest;setItems(latest);}
       if(conflict){const message="另一端刚刚修改了这项内容，已刷新墙面。请核对后重试。";const fresh=await refresh(true);const current=fresh?.find(i=>i.id===item.id);if(current&&current.kind!=="layout")setEditor(e=>e?.original?.id===item.id?{...e,original:current}:e);setNotice({text:message});}
     }
   }
@@ -348,7 +324,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
   const papers=items.filter((i):i is PaperItem=>i.kind==="paper"&&!i.archivedAt).sort((a,b)=>a.createdAt-b.createdAt);
   const archived=items.filter((i):i is SavedContentItem=>i.kind!=="layout"&&i.archivedAt!==null).sort((a,b)=>(b.archivedAt||0)-(a.archivedAt||0));
   const recent=items.find(i=>i.kind==="layout");
-  const statusText=syncLabel||(sync==="loading"?"正在打开墙面":sync==="saving"?"正在保存":sync==="error"?"连接中断":"已同步");
+  const statusText=sync==="loading"?"正在打开墙面":sync==="saving"?"正在保存":sync==="error"?"连接中断":"已同步";
   return <div className="app-shell">
     <header className="topbar"><a className="brand" href={import.meta.env.BASE_URL||"/"} aria-label="纸上首页"><span className="brand-mark"><span/></span><span>纸上<span className="brand-dot">。</span></span></a><span className="brand-divider"/><span className="room-label">我的事项墙</span><div className="topbar-right"><span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span>{accountControls}<button className="quiet-button archive-button" onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button><button className="primary add-paper" onClick={newPaper} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button></div></header>
     <main ref={viewport} className={`wall-viewport ${dragging?"is-panning":""} ${wallPanMode?"wall-pan-mode":""}`} aria-label="事项墙，可在空白处拖动" onPointerDownCapture={captureViewportDown} onPointerMoveCapture={touchMove} onPointerUpCapture={touchEnd} onPointerCancelCapture={touchEnd} onClickCapture={e=>{if(Date.now()<suppressClickUntil.current){e.preventDefault();e.stopPropagation();}}} onPointerDown={e=>startPan(e)} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan}>
