@@ -1,3 +1,6 @@
+@import "./wall-studio.css";
+.wall-viewport{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.wall-viewport :is(input,textarea,[contenteditable=true]){-webkit-user-select:text;user-select:text}
 .paper{transform:rotate(var(--tilt,-1deg));transform-origin:50% 8px;animation:paper-appear .5s ease both;transition:box-shadow .2s ease}
 .paper.is-dragging{box-shadow:3px 9px 13px #3e48382e;cursor:grabbing}
 .paper:is(.is-flexing,[data-flexing="true"]){background:transparent!important;box-shadow:none!important;overflow:visible}

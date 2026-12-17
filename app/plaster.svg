@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384">
+  <filter id="surface" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".238 .253" numOctaves="3" seed="17" stitchTiles="stitch"/>
+    <feDiffuseLighting surfaceScale="3.6" diffuseConstant="1" lighting-color="#fff">
+      <feDistantLight azimuth="225" elevation="33"/>
+    </feDiffuseLighting>
+  </filter>
+  <rect width="384" height="384" filter="url(#surface)"/>
+</svg>

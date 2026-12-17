@@ -61,7 +61,7 @@ export class OfflineWall implements WallSource {
     return projectedItems(state).find(value=>value.id===item.id)!;
   }
   private async api(path:string,init:RequestInit={}):Promise<Response>{
-    const response=await this.fetcher(path,{...init,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(12000),headers:{...init.headers,"X-Paper-Account-Id":this.accountId}});
+    const response=await this.fetcher(path,{...init,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(12000),headers:{...init.headers,"X-Paper-Zones":"1","X-Paper-Account-Id":this.accountId}});
     if(response.status===401||response.status===403)throw new SyncFailure(401,"登录已失效，本机修改已保留；重新登录原账号后继续同步。");
     if(!response.ok&&response.status!==409)throw new SyncFailure(response.status,"同步暂未完成，本机修改已保留，请稍后重试。");
     return response;

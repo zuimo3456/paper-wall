@@ -63,7 +63,9 @@ if(platform==='android'){
 const bundle=resolve(env.CARGO_TARGET_DIR,'release/bundle',platform==='win32'?'nsis':'dmg');
 if(!existsSync(bundle))throw new Error('Build returned success without the expected installer directory.');
 const extension=platform==='win32'?'.exe':'.dmg';
-const candidates=readdirSync(bundle).filter(file=>file.endsWith(extension));
+// A previous release may still be present in the shared Cargo target.
+const personalConfig=personal&&platform==='win32'?JSON.parse(readFileSync(resolve(root,'src-tauri/tauri.personal.conf.json'),'utf8')):null;
+const candidates=readdirSync(bundle).filter(file=>file.endsWith(extension)&&(!personalConfig||file.startsWith(personalConfig.productName+'_'+personalConfig.version+'_')));
 if(candidates.length!==1)throw new Error('Expected exactly one installer; review the build output before distributing it.');
 const output=resolve(root,'outputs/clients',`${platform==='win32'?'windows':'macos'}-${channel}`);
 mkdirSync(output,{recursive:true});

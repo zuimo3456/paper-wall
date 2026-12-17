@@ -192,7 +192,8 @@ impl Transport {
             .client
             .request(method, format!("{}{}", API_ORIGIN, request.path))
             .header(header::ORIGIN, API_ORIGIN)
-            .header(header::ACCEPT, "application/json");
+            .header(header::ACCEPT, "application/json")
+            .header("X-Paper-Zones", "1");
         if let Some(session) = self.session()? {
             outgoing = outgoing.header(header::COOKIE, session.cookie);
         }

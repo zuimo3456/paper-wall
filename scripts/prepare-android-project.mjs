@@ -1,4 +1,4 @@
-import {existsSync,readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
+import {cpSync,existsSync,readFileSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {root,androidEnvironment} from './native-tools.mjs';
@@ -12,6 +12,8 @@ if(!app.includes(`applicationId = "${identifier}"`)||!app.includes(`namespace = 
 if(!app.includes('ndkVersion ='))writeFileSync(resolve(project,'app/build.gradle.kts'),app.replace('    compileSdk = 37','    compileSdk = 37\n    ndkVersion = "30.0.16248370"'));
 // The private daily-use build uses HTTPS only, even with development signing.
 if(personal){
+  // Include adaptive launcher layers as well as the legacy bitmap densities.
+  cpSync(resolve(root,'src-tauri/icons/android'),resolve(project,'app/src/main/res'),{recursive:true});
   const path=resolve(project,'app/build.gradle.kts'),source=readFileSync(path,'utf8');
   writeFileSync(path,source.replaceAll('manifestPlaceholders["usesCleartextTraffic"] = "true"','manifestPlaceholders["usesCleartextTraffic"] = "false"'));
 }

@@ -6,7 +6,7 @@ import type {Plugin} from "vite";
 export function accountsOfflinePlugin():Plugin{
   let output="";
   return {name:"paper-wall-offline-shell",apply:"build",configResolved(config){output=resolve(config.root,config.build.outDir);},closeBundle(){
-    const assets=readdirSync(resolve(output,"assets"),{recursive:true}).filter((file):file is string=>typeof file==="string"&&/\.(js|css|woff2|png|svg)$/.test(file)).map(file=>"/assets/"+file.replaceAll("\\","/"));
+    const assets=readdirSync(resolve(output,"assets"),{recursive:true}).filter((file):file is string=>typeof file==="string"&&/\.(js|css|woff2|png|jpg|svg)$/.test(file)).map(file=>"/assets/"+file.replaceAll("\\","/"));
     const shell=["/index.html","/favicon.svg","/icon-192.png","/icon-512.png",...assets];
     const hash=createHash("sha256");for(const asset of shell)hash.update(readFileSync(resolve(output,"."+asset)));
     const version=hash.digest("hex").slice(0,16);
@@ -38,7 +38,7 @@ self.addEventListener("fetch",event=>{
   }
 });
 `);
-    writeFileSync(resolve(output,"manifest.webmanifest"),JSON.stringify({id:"/",name:"纸上",short_name:"纸上",description:"把挂心的事，贴在自己的墙上。",lang:"zh-CN",start_url:"/",scope:"/",display:"standalone",background_color:"#deded5",theme_color:"#deded5",icons:[{src:"/icon-192.png",sizes:"192x192",type:"image/png"},{src:"/icon-512.png",sizes:"512x512",type:"image/png"}]}));
+    writeFileSync(resolve(output,"manifest.webmanifest"),JSON.stringify({id:"/",name:"纸上paperwall",short_name:"纸上paperwall",description:"把挂心的事，贴在自己的墙上。",lang:"zh-CN",start_url:"/",scope:"/",display:"standalone",background_color:"#deded5",theme_color:"#2955e5",icons:[{src:"/icon-192.png",sizes:"192x192",type:"image/png"},{src:"/icon-512.png",sizes:"512x512",type:"image/png"}]}));
     console.log(`Offline shell ${version}: ${shell.length} public assets (${relative(process.cwd(),output)})`);
   }};
 }
