@@ -29,7 +29,7 @@ class FlexiblePaper{
   private tick=(time:number)=>{
     this.frame=0;if(this.dead||!this.paper.isConnected||reduced()){this.destroy();return;}
     const dt=Math.min(1/30,(time-this.previous)/1000);this.previous=time;
-    this.cloth.step(dt*.5);this.cloth.step(dt*.5);this.renderer.draw();
+    this.cloth.step(dt);this.renderer.draw();
     if(!this.cloth.grab&&this.cloth.settled&&time-this.releasedAt>600){this.destroy();return;}
     this.frame=requestAnimationFrame(this.tick);
   };
@@ -68,29 +68,52 @@ export function warmTouchPaperMotion(root:HTMLElement){
   }
 }
 
+function localPoint(paper:HTMLElement,clientX:number,clientY:number){
+  const rect=paper.getBoundingClientRect(),matrix=new DOMMatrix(getComputedStyle(paper).transform),scale=rect.width/(Math.abs(matrix.a)*paper.offsetWidth+Math.abs(matrix.c)*paper.offsetHeight);
+  const cos=matrix.a,sin=matrix.b,x=(clientX-rect.left-rect.width/2)/scale,y=(clientY-rect.top-rect.height/2)/scale;
+  return {scale,cos,sin,x:paper.offsetWidth/2+x*cos+y*sin,y:paper.offsetHeight/2-x*sin+y*cos};
+}
+
+// A folded corner can cover the DOM tape, another paper or an action button.
+// Use the same visible mesh for the capture and bubble phases of a press.
+export function liftedPaperAt(root:HTMLElement|null,clientX:number,clientY:number){
+  if(!root||!live.size)return null;
+  let top:HTMLElement|null=null,level=-Infinity;
+  for(const {paper,renderer,cloth} of live){
+    if(!root.contains(paper))continue;
+    const p=localPoint(paper,clientX,clientY),hit=renderer.pick(p.x,p.y);
+    if(!hit||hit.depth<3)continue;
+    const materialY=hit.v*cloth.height;
+    // Leave the actual adhesive, top grip and unmoved buttons interactive.
+    if(materialY<=54||Math.hypot(hit.u*cloth.width-p.x,materialY-p.y)<6)continue;
+    const z=Number(getComputedStyle(paper).zIndex)||0;
+    if(z>level||z===level&&top&&(top.compareDocumentPosition(paper)&Node.DOCUMENT_POSITION_FOLLOWING)){
+      top=paper;level=z;
+    }
+  }
+  return top;
+}
+
 export function installPaperMotion(root:HTMLElement):()=>void{
   type Press={paper:HTMLElement;id:number;u:number;v:number;localX:number;localY:number;depth:number;clientX:number;clientY:number;lastX:number;lastY:number;scale:number;cos:number;sin:number;sim:FlexiblePaper|null;deferred:boolean};
   let pressed:Press|null=null;
   let suppressClickUntil=0;
   const host=root.parentElement||root;
   const paperOf=(target:EventTarget|null)=>target instanceof Element?target.closest<HTMLElement>(".wall-plane > .paper"):null;
-  function localPoint(paper:HTMLElement,clientX:number,clientY:number){
-    const rect=paper.getBoundingClientRect(),matrix=new DOMMatrix(getComputedStyle(paper).transform),scale=rect.width/(Math.abs(matrix.a)*paper.offsetWidth+Math.abs(matrix.c)*paper.offsetHeight);
-    const cos=matrix.a,sin=matrix.b,x=(clientX-rect.left-rect.width/2)/scale,y=(clientY-rect.top-rect.height/2)/scale;
-    return {scale,cos,sin,x:paper.offsetWidth/2+x*cos+y*sin,y:paper.offsetHeight/2-x*sin+y*cos};
-  }
   function apply(contact:Press){
     if(!contact.sim)return;
     const sx=(contact.lastX-contact.clientX)/contact.scale,sy=(contact.lastY-contact.clientY)/contact.scale;
     const dx=sx*contact.cos+sy*contact.sin,dy=-sx*contact.sin+sy*contact.cos,distance=Math.hypot(dx,dy);
-    const z=Math.min(280,contact.depth+22+distance*1.12),perspective=1-z/1000,ox=contact.sim.cloth.width/2,oy=contact.sim.cloth.height*.25;
+    const z=Math.min(Math.max(280,contact.depth),Math.max(22,contact.depth)+distance*1.12),perspective=1-z/1000,ox=contact.sim.cloth.width/2,oy=contact.sim.cloth.height*.25;
     contact.sim.hold({u:contact.u,v:contact.v,x:ox+(contact.localX+dx-ox)*perspective,y:oy+(contact.localY+dy-oy)*perspective,z});
   }
-  function begin(current:Press){current.deferred=false;current.paper.setPointerCapture(current.id);if(current.sim)apply(current);else void simulation(current.paper,()=>pressed===current).then(sim=>{if(pressed===current&&sim){current.sim=sim;apply(current);}});}
+  function begin(current:Press){current.deferred=false;current.paper.dataset.held="true";current.paper.setPointerCapture(current.id);if(current.sim)apply(current);else void simulation(current.paper,()=>pressed===current).then(sim=>{if(pressed===current&&sim){current.sim=sim;apply(current);}});}
   function move(event:PointerEvent){if(!pressed||pressed.id!==event.pointerId)return;if(event.pointerType==="mouse"&&event.buttons===0){cancel();return;}pressed.lastX=event.clientX;pressed.lastY=event.clientY;const distance=Math.hypot(event.clientX-pressed.clientX,event.clientY-pressed.clientY);if(pressed.deferred&&distance>5)begin(pressed);if(!pressed.deferred)apply(pressed);if(distance>5){suppressClickUntil=performance.now()+400;event.preventDefault();}}
   function down(event:PointerEvent){
-    if(reduced()||event.button!==0||!(event.target instanceof Element)||event.target.closest(controls))return;
-    let paper=paperOf(event.target);
+    if(reduced()||event.button!==0||!(event.target instanceof Element))return;
+    const lifted=liftedPaperAt(root,event.clientX,event.clientY);
+    if(!lifted&&event.target.closest(controls))return;
+    let paper=lifted??paperOf(event.target);
     // Lifted corners can project outside the original DOM rectangle. Pick the
     // actual visible mesh there instead of treating that pixel as bare wall.
     if(!paper){paper=[...live].reverse().find(sim=>{if(!root.contains(sim.paper))return false;const p=localPoint(sim.paper,event.clientX,event.clientY);return !!sim.renderer.pick(p.x,p.y);})?.paper||null;}
@@ -102,20 +125,21 @@ export function installPaperMotion(root:HTMLElement):()=>void{
     const p=localPoint(paper,event.clientX,event.clientY),{scale,cos,sin}=p;
     const localX=p.x,localY=p.y;
     const existing=simulations.get(paper)||null,picked=existing?.renderer.pick(localX,localY);
-    const current:Press={paper,id:event.pointerId,u:picked?.u??localX/paper.offsetWidth,v:picked?.v??localY/paper.offsetHeight,localX,localY,depth:picked?.depth??0,clientX:event.clientX,clientY:event.clientY,lastX:event.clientX,lastY:event.clientY,scale,cos,sin,sim:existing,deferred:!!event.target.closest("button")};
+    const current:Press={paper,id:event.pointerId,u:picked?.u??localX/paper.offsetWidth,v:picked?.v??localY/paper.offsetHeight,localX,localY,depth:picked?.depth??0,clientX:event.clientX,clientY:event.clientY,lastX:event.clientX,lastY:event.clientY,scale,cos,sin,sim:existing,deferred:!lifted&&!!event.target.closest("button")};
     pressed=current;event.stopPropagation();
+    if(lifted)suppressClickUntil=performance.now()+400;
     // A click still edits a todo or peels a corner. Only capture a button's
     // pointer once it actually becomes a drag; otherwise capture retargets the
     // subsequent click to the section and silently breaks those controls.
     if(!current.deferred){event.preventDefault();begin(current);}
   }
-  function up(event:PointerEvent){if(!pressed||event.pointerId!==pressed.id)return;const current=pressed;pressed=null;current.sim?.release();if(current.paper.hasPointerCapture(current.id))current.paper.releasePointerCapture(current.id);}
-  function cancel(){if(!pressed)return;const current=pressed;pressed=null;current.sim?.release();if(current.paper.hasPointerCapture(current.id))current.paper.releasePointerCapture(current.id);}
+  function up(event:PointerEvent){if(pressed?.id===event.pointerId)cancel();}
+  function cancel(){if(!pressed)return;const current=pressed;pressed=null;delete current.paper.dataset.held;current.sim?.release();if(current.paper.hasPointerCapture(current.id))current.paper.releasePointerCapture(current.id);}
   function lost(event:PointerEvent){if(pressed&&event.pointerId===pressed.id)cancel();}
   function hidden(){if(document.hidden)cancel();}
   function drag(event:DragEvent){if(paperOf(event.target)){event.preventDefault();cancel();}}
   function click(event:MouseEvent){if(paperOf(event.target)&&performance.now()<suppressClickUntil){event.preventDefault();event.stopPropagation();}}
-  function second(event:PointerEvent){if(pressed&&event.pointerId!==pressed.id){const previous=pressed;pressed=null;previous.sim?.release();if(previous.paper.hasPointerCapture(previous.id))previous.paper.releasePointerCapture(previous.id);}}
+  function second(event:PointerEvent){if(pressed&&event.pointerId!==pressed.id)cancel();}
   function focus(event:FocusEvent){const paper=paperOf(event.target);if(paper&&event.target instanceof Element&&event.target.matches("input,textarea,[contenteditable=true]")){simulations.get(paper)?.destroy();paper.classList.add("paper-writing");}}
   function blur(event:FocusEvent){paperOf(event.target)?.classList.remove("paper-writing");}
   function warm(event:PointerEvent){if(event.pointerType!=="mouse")return;const paper=paperOf(event.target);if(paper&&!simulations.has(paper))void paperTexture(paper).catch(()=>{});}

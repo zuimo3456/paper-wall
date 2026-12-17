@@ -20,11 +20,7 @@ export class PaperCloth{
   private before:Float64Array;
   private windX=0;
   private windZ=0;
-  private returnAge:number|null=null;
-  private stuckAge=0;
-  private bestDeviation=Infinity;
-  private recoveryStart:Float64Array|null=null;
-  private recoveryAge=0;
+  private patch:{index:number;influence:number}[]=[];
   constructor(width:number,height:number,columns=16,rows=24){
     this.width=width;this.height=height;this.columns=columns;this.rows=rows;
     for(let y=0;y<=rows;y++)for(let x=0;x<=columns;x++){
@@ -49,55 +45,94 @@ export class PaperCloth{
   }
   index(x:number,y:number){return y*(this.columns+1)+x;}
   hold(value:ClothContact){
-    this.returnAge=null;
-    this.stuckAge=0;this.bestDeviation=Infinity;this.recoveryStart=null;this.recoveryAge=0;
     const u=clamp(value.u,.01,.99),v=clamp(value.v,1.5/this.rows,.995);
     if(!this.grab||Math.abs(this.grab.u-u)>.0001||Math.abs(this.grab.v-v)>.0001){
       const gx=u*this.columns,gy=v*this.rows,x=Math.floor(gx),y=Math.floor(gy),tx=gx-x,ty=gy-y;
       this.weights=tx+ty<=1
         ?[{index:this.index(x,y),weight:1-tx-ty},{index:this.index(x+1,y),weight:tx},{index:this.index(x,y+1),weight:ty}]
         :[{index:this.index(x+1,y),weight:1-ty},{index:this.index(x+1,y+1),weight:tx+ty-1},{index:this.index(x,y+1),weight:1-tx}];
+      // Read the exact barycentric contact but distribute its pull like a
+      // fingertip. A single vertex must not tunnel through adjacent cells.
+      this.patch=[];
+      for(let j=Math.max(1,y-3);j<=Math.min(this.rows,y+4);j++)for(let i=Math.max(0,x-3);i<=Math.min(this.columns,x+4);i++){
+        const d2=(i-gx)**2+(j-gy)**2;
+        if(d2<16)this.patch.push({index:this.index(i,j),influence:Math.exp(-d2/4)});
+      }
       const contact=this.contact();this.grab={u,v,...contact};
     }
     const anchorX=u*this.width,length=v*this.height*.997,dx=value.x-anchorX,dy=value.y,distance=Math.hypot(dx,dy,value.z),ratio=Math.min(1,length/Math.max(distance,.001));
-    this.target={u,v,x:anchorX+dx*ratio,y:dy*ratio,z:clamp(value.z*ratio,0,320)};
+    // Give a heavily compressed pull room to roll out from the wall. A
+    // target behind the pinned edge would otherwise force several layers
+    // into the same place. Ordinary drags follow the selected point exactly.
+    const y=dy*ratio,clearance=length*.34;
+    const z=clamp(Math.max(value.z*ratio,(clearance-y)/1.15),0,320);
+    this.target={u,v,x:anchorX+dx*ratio,y:Math.max(y,clearance-1.15*z),z};
   }
   contact(){let x=0,y=0,z=0;for(const a of this.weights){const p=this.nodes[a.index];x+=p.x*a.weight;y+=p.y*a.weight;z+=p.z*a.weight;}return {x,y,z};}
-  release(){this.target=null;this.grab=null;this.weights=[];this.windX=0;this.windZ=0;this.returnAge??=0;}
-  gust(x:number,z:number){this.returnAge=null;this.stuckAge=0;this.bestDeviation=Infinity;this.recoveryStart=null;this.recoveryAge=0;this.windX=clamp(x,-.65,.65);this.windZ=clamp(z,0,.7);}
+  release(){this.target=null;this.grab=null;this.weights=[];this.windX=0;this.windZ=0;}
+  gust(x:number,z:number){this.windX=clamp(x,-.65,.65);this.windZ=clamp(z,0,.7);}
   private constrainGrab(){
     if(!this.grab)return;
-    const current=this.contact(),denominator=this.weights.reduce((sum,a)=>sum+(this.nodes[a.index].fixed?0:a.weight*a.weight),0);
-    if(denominator<.00001)return;
+    const current=this.contact();
     const dx=this.grab.x-current.x,dy=this.grab.y-current.y,dz=this.grab.z-current.z;
-    for(const a of this.weights){const p=this.nodes[a.index];if(p.fixed)continue;const weight=a.weight/denominator;p.x+=dx*weight;p.y+=dy*weight;p.z+=dz*weight;}
+    const gain=Math.min(.90,2.5/Math.max(.001,Math.sqrt(dx*dx+dy*dy+dz*dz)));
+    for(const a of this.patch){
+      const p=this.nodes[a.index],k=gain*a.influence;
+      p.x+=dx*k;p.y+=dy*k;p.z+=dz*k;
+    }
   }
-  step(dt:number){
-    if(this.returnAge!==null&&!this.grab)this.returnAge+=dt;
-    const f=clamp(dt*60,.01,1),damping=Math.pow(this.grab ? .95 : .978,f);
-    // A rare, motionless tangle uses a slow, eased unfold. It does not apply
-    // to ordinary releases and cannot inject artificial recoil into velocity.
-    if(this.recoveryStart){
-      this.recoveryAge+=dt;const t=Math.min(1,this.recoveryAge/3.2),mix=t*t*t*(t*(6*t-15)+10);
-      for(let i=0;i<this.nodes.length;i++){
-        const p=this.nodes[i],x=p.x,y=p.y,z=p.z;
-        p.x=this.recoveryStart[i*3]+(p.rx-this.recoveryStart[i*3])*mix;p.y=this.recoveryStart[i*3+1]+(p.ry-this.recoveryStart[i*3+1])*mix;p.z=this.recoveryStart[i*3+2]*(1-mix);
-        p.vx=(p.x-x)/f;p.vy=(p.y-y)/f;p.vz=(p.z-z)/f;
+  private untwist(){
+    // Test the sheet from an oblique angle so a curl can turn beyond vertical.
+    const stride=this.columns+1;
+    for(let i=0;i<this.nodes.length;i++){
+      const a=this.nodes[i];
+      for(let d=0;d<4;d++){
+        if(d!==1&&(d===2?i%stride===0:i%stride===this.columns))continue;
+        const j=d===0?i+1:i+stride+(d===1?0:d===2?-1:1);
+        if(j>=this.nodes.length)continue;
+        const b=this.nodes[j],rx=b.rx-a.rx,ry=b.ry-a.ry,rz=ry*1.15;
+        const gap=.28*(rx*rx+ry*ry)-(b.x-a.x)*rx-(b.y-a.y)*ry-(b.z-a.z)*rz;
+        if(gap<=0)continue;
+        const k=.85*gap/((a.fixed?1:2)*(rx*rx+ry*ry+rz*rz));
+        if(!a.fixed){a.x-=rx*k;a.y-=ry*k;a.z-=rz*k}
+        b.x+=rx*k;b.y+=ry*k;b.z+=rz*k;
       }
-      return;
     }
-    // Track actual unfolding progress, not just velocity. Intersecting folds
-    // can keep jittering indefinitely without getting any closer to flat.
-    if(this.returnAge!==null){
-      let deviation=0;for(const p of this.nodes)deviation=Math.max(deviation,Math.hypot(p.x-p.rx,p.y-p.ry,p.z));
-      if(!Number.isFinite(this.bestDeviation)||deviation<this.bestDeviation-Math.max(.2,this.bestDeviation*.015)){this.bestDeviation=deviation;this.stuckAge=0;}
-      else this.stuckAge+=dt;
-      if(this.returnAge>2.8&&deviation>2&&this.stuckAge>1.8){this.recoveryStart=new Float64Array(this.nodes.flatMap(p=>[p.x,p.y,p.z]));this.recoveryAge=0;return;}
+  }
+  // A weak second difference keeps the sheet smooth. Increase resistance
+  // only at a sharp kink; the rest of the paper can keep rippling.
+  private bend(){
+    const stride=this.columns+1;
+    for(let i=stride;i<this.nodes.length;i++){
+      const p=this.nodes[i];
+      for(let axis=0;axis<2;axis++){
+        if(axis===0?(i%stride===0||i%stride===this.columns):i+stride>=this.nodes.length)continue;
+        const step=axis===0?1:stride,a=this.nodes[i-step],b=this.nodes[i+step];
+        const dx=a.x+b.x-2*p.x,dy=a.y+b.y-2*p.y,dz=a.z+b.z-2*p.z;
+        const d2=dx*dx+dy*dy+dz*dz,limit=axis===0?this.width/this.columns:this.height/this.rows;
+        const k=.006+.14*Math.max(0,1-.44*limit/Math.sqrt(d2+.001));
+        p.x+=2*k*dx;p.y+=2*k*dy;p.z+=2*k*dz;
+        if(!a.fixed){a.x-=k*dx;a.y-=k*dy;a.z-=k*dz;}
+        b.x-=k*dx;b.y-=k*dy;b.z-=k*dz;
+      }
     }
+  }
+  // Fixed solver cadence keeps the same bending response at 30 and 165 Hz.
+  private elapsed=0;
+  step(dt:number){
+    this.elapsed+=Math.min(1/30,Math.max(0,dt));
+    while(this.elapsed+1e-10>=1/120){this.elapsed-=1/120;this.integrate();}
+  }
+  private integrate(){
+    const f=.5,damping=Math.pow(this.grab ? .95 : .976,f);
     const springX=this.grab ? .0025 : .0006;
     const springY=this.grab ? .002 : .00045;
     const springZ=this.grab ? .0015 : .0003;
-    if(this.target&&this.grab){const mix=1-Math.pow(.6,f);this.grab.x+=(this.target.x-this.grab.x)*mix;this.grab.y+=(this.target.y-this.grab.y)*mix;this.grab.z+=(this.target.z-this.grab.z)*mix;}
+    if(this.target&&this.grab){
+      const dx=this.target.x-this.grab.x,dy=this.target.y-this.grab.y,dz=this.target.z-this.grab.z;
+      const mix=Math.min(1-Math.pow(.6,f),f*36/Math.max(.001,Math.sqrt(dx*dx+dy*dy+dz*dz)));
+      this.grab.x+=(this.target.x-this.grab.x)*mix;this.grab.y+=(this.target.y-this.grab.y)*mix;this.grab.z+=(this.target.z-this.grab.z)*mix;
+    }
     for(let i=0;i<this.nodes.length;i++){
       const p=this.nodes[i];this.before[i*3]=p.x;this.before[i*3+1]=p.y;this.before[i*3+2]=p.z;if(p.fixed)continue;
       const t=p.ry/this.height;
@@ -108,13 +143,15 @@ export class PaperCloth{
     }
     for(let iteration=0;iteration<9;iteration++){
       for(const link of this.links){
-        const a=this.nodes[link.a],b=this.nodes[link.b],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,distance=Math.max(.00001,Math.hypot(dx,dy,dz));
+        const a=this.nodes[link.a],b=this.nodes[link.b],dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,distance=Math.max(.00001,Math.sqrt(dx*dx+dy*dy+dz*dz));
         const wa=a.fixed?0:1,wb=b.fixed?0:1,total=wa+wb;if(!total)continue;
         const correction=(distance-link.length)/distance*link.stiffness/total;
         if(wa){a.x+=dx*correction;a.y+=dy*correction;a.z+=dz*correction;}if(wb){b.x-=dx*correction;b.y-=dy*correction;b.z-=dz*correction;}
       }
       this.constrainGrab();
-      for(const p of this.nodes)if(p.fixed){p.x=p.rx;p.y=p.ry;p.z=0;}
+      if(iteration%3===2)this.bend();
+      this.untwist();
+      for(const p of this.nodes)if(p.z<0)p.z=0;
     }
     for(let i=0;i<this.nodes.length;i++){
       const p=this.nodes[i];if(p.fixed)continue;p.z=Math.max(0,p.z);

@@ -4,19 +4,19 @@ import type { PaperTexture } from "./paper-texture";
 const vertexSource=`
 attribute vec3 a_position;attribute vec3 a_normal;attribute vec2 a_uv;
 uniform vec2 u_resolution;uniform vec2 u_origin;uniform float u_padding;
-varying vec2 v_uv;varying vec3 v_normal;
+varying vec2 v_uv;varying vec3 v_normal;varying float v_wallY;
 void main(){
   float w=1.0-a_position.z/1000.0;
   vec2 projected=(a_position.xy-u_origin)/w+u_origin+vec2(u_padding);
   vec2 clip=vec2(projected.x/u_resolution.x*2.0-1.0,1.0-projected.y/u_resolution.y*2.0);
-  gl_Position=vec4(clip*w,-a_position.z/1000.0*w,w);v_uv=a_uv;v_normal=a_normal;
+  gl_Position=vec4(clip*w,-a_position.z/1000.0*w,w);v_uv=a_uv;v_normal=a_normal;v_wallY=a_position.y;
 }`;
 const fragmentSource=`
 precision mediump float;uniform sampler2D u_texture;uniform vec3 u_back;uniform bool u_tape;
-varying vec2 v_uv;varying vec3 v_normal;
+varying vec2 v_uv;varying vec3 v_normal;varying float v_wallY;
 void main(){
   vec4 ink=texture2D(u_texture,v_uv);if(ink.a<0.025)discard;
-  if(u_tape){gl_FragColor=ink;return;}
+  if(u_tape){if(v_wallY>=0.0)discard;gl_FragColor=ink;return;}
   vec3 n=normalize(v_normal);if(!gl_FrontFacing)n=-n;
   vec3 direction=normalize(vec3(-0.32,-0.43,0.84));
   float light=clamp(1.0+0.20*(max(dot(n,direction),0.0)-direction.z),0.83,1.04);
@@ -62,7 +62,7 @@ export class PaperClothRenderer{
     const ratio=Math.min(Math.max(2,window.devicePixelRatio||1),3,4000/this.resolution.height,Math.sqrt(4000000/(this.resolution.width*this.resolution.height)));
     this.canvas.width=Math.ceil(this.resolution.width*ratio);this.canvas.height=Math.ceil(this.resolution.height*ratio);
     Object.assign(this.canvas.style,{position:"absolute",left:`${-this.padding}px`,top:`${-this.padding}px`,width:`${this.resolution.width}px`,height:`${this.resolution.height}px`,pointerEvents:"none"});
-    const gl=this.canvas.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:true});
+    const gl=this.canvas.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true});
     if(!gl)throw new Error("WebGL unavailable");this.gl=gl;
     const compile=(type:number,source:string)=>{const shader=gl.createShader(type)!;gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(shader)||"Paper shader failed");return shader;};
     const vertex=compile(gl.VERTEX_SHADER,vertexSource),fragment=compile(gl.FRAGMENT_SHADER,fragmentSource);
@@ -76,7 +76,7 @@ export class PaperClothRenderer{
     this.paperTexture=upload(texture.paper);this.tapeTexture=upload(texture.tape||tapeImage());
     const tape=paper.querySelector<HTMLElement>(":scope > .tape"),matrix=tape?new DOMMatrix(getComputedStyle(tape).transform):new DOMMatrix();
     this.tape={x:tape?.offsetLeft??cloth.width/2-43,y:tape?.offsetTop??-12,width:tape?.offsetWidth??86,height:tape?.offsetHeight??28,angle:Math.atan2(matrix.b,matrix.a)};
-    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.frontFace(gl.CW);
+    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.frontFace(gl.CW);
     this.onLost=event=>{event.preventDefault();onLost();};this.canvas.addEventListener("webglcontextlost",this.onLost);
     this.layer.appendChild(this.canvas);paper.appendChild(this.layer);paper.dataset.flexing="true";paper.classList.add("is-flexing");
   }
@@ -111,10 +111,10 @@ export class PaperClothRenderer{
     gl.uniform3fv(gl.getUniformLocation(this.program,"u_back"),new Float32Array(back.length===3?back:[.976,.969,.929]));
     this.attribute("a_position",this.positionBuffer,this.positions,3);this.attribute("a_normal",this.normalBuffer,this.normals,3);this.attribute("a_uv",this.uvBuffer,this.uv,2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,cloth.triangles,gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.paperTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),0);gl.drawElements(gl.TRIANGLES,cloth.triangles.length,gl.UNSIGNED_SHORT,0);
-    // Tape shares the SAME depth buffer as the sheet. It is close to the wall;
-    // raised paper can naturally occlude it, regardless of DOM stacking order.
+    // Only the part above the top edge stays on the wall. The lower half
+    // already follows the mesh. A turned corner can cover either part.
     const tapePositions=new Float32Array(12),tapeNormals=new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1]);
-    for(const [i,x,y] of [[0,0,0],[1,1,0],[2,0,1],[3,1,1]]){const px=(x-.5)*this.tape.width,py=(y-.5)*this.tape.height,c=Math.cos(this.tape.angle),s=Math.sin(this.tape.angle);tapePositions.set([this.tape.x+this.tape.width/2+px*c-py*s,this.tape.y+this.tape.height/2+px*s+py*c,1.2],i*3);}
+    for(const [i,x,y] of [[0,0,0],[1,1,0],[2,0,1],[3,1,1]]){const px=(x-.5)*this.tape.width,py=(y-.5)*this.tape.height,c=Math.cos(this.tape.angle),s=Math.sin(this.tape.angle);tapePositions.set([this.tape.x+this.tape.width/2+px*c-py*s,this.tape.y+this.tape.height/2+px*s+py*c,0],i*3);}
     this.attribute("a_position",this.positionBuffer,tapePositions,3);this.attribute("a_normal",this.normalBuffer,tapeNormals,3);this.attribute("a_uv",this.uvBuffer,new Float32Array([0,0,1,0,0,1,1,1]),2);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,1,3,2]),gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.tapeTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),1);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0);
     const outline:number[]=[];for(let x=0;x<=cloth.columns;x++)outline.push(cloth.index(x,0));for(let y=1;y<=cloth.rows;y++)outline.push(cloth.index(cloth.columns,y));for(let x=cloth.columns-1;x>=0;x--)outline.push(cloth.index(x,cloth.rows));for(let y=cloth.rows-1;y>0;y--)outline.push(cloth.index(0,y));

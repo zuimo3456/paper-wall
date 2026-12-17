@@ -3,7 +3,7 @@
 import {PaperwallBrand} from "./paperwall-brand";
 import { useState, useRef, useEffect, useLayoutEffect, useEffectEvent, useCallback, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { withoutServerFields, RECENT_LAYOUT_ID, type SavedItem, type SavedContentItem, type WallLayout, type WallItem, type Paper, type Todo } from "../lib/wall-model";
-import { installPaperMotion, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion } from "../lib/paper-motion";
+import { installPaperMotion, liftedPaperAt, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion } from "../lib/paper-motion";
 import { newId } from "../lib/new-id";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
@@ -394,7 +394,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     const localY=paper.offsetHeight/2-dx*matrix.b+dy*matrix.a;
     // Test the whole top band in paper coordinates, including its bare left
     // and right corners, rather than depending on the child header's box.
-    if(localY>=-22&&localY<=54)startPaper(e,item);
+    if(localY>=-22&&localY<=54&&!liftedPaperAt(plane.current,e.clientX,e.clientY))startPaper(e,item);
   }
   function startPaper(e:ReactPointerEvent<HTMLElement>,item?:PaperItem) {
     const layout=itemsRef.current.find(i=>i.kind==="layout"),position=item||(layout?.kind==="layout"?layout:{id:RECENT_LAYOUT_ID,x:56,y:62});

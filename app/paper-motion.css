@@ -14,6 +14,8 @@
 .paper.is-flexing{cursor:grab}
 .paper.is-dragging{cursor:grabbing}
 .paper.is-front{z-index:5}
+.wall-plane>.paper[data-flexing="true"]{z-index:6}
+.wall-plane>.paper[data-held="true"],.wall-plane>.paper.is-dragging{z-index:7}
 .paper>.tape{pointer-events:auto;cursor:grab}
 .recent-paper{margin:0!important}
 .recent-paper .paper-drag-handle{margin:-32px -27px 0;padding:32px 27px 0;gap:10px}

@@ -87,7 +87,18 @@
 .paper.butter,.toc-list i.butter{--paper:#fff0b9}
 .paper.sage,.toc-list i.sage{--paper:#deebd9}
 .paper.rose,.toc-list i.rose{--paper:#f9dfd6}
-.studio .tape{background:linear-gradient(106deg,#c7b9977d,#ddd1adcc 60%,#d7caa5a8);height:26px;box-shadow:0 2px 2px #775a2b13}
+.studio .tape{
+  height:26px;opacity:.94;
+  background:
+    linear-gradient(178deg,transparent 40%,#84673519 45%,#fffbe438 49%,transparent 56%),
+    linear-gradient(105deg,#bda97798,#eadfbcc4 32%,#ddd0a7c2 70%,#c3b389ac);
+  box-shadow:inset 0 1px #fff8d983,inset 0 -1px #7b5d2b40,inset 2px 0 #fff9de38;
+}
+.studio .tape::after{
+  opacity:.46;
+  background:repeating-linear-gradient(4deg,#fcf6db42 0 1px,transparent 1px 3px),
+             repeating-linear-gradient(89deg,transparent 0 6px,#91774018 6px 7px);
+}
 .studio .paper-drag-handle{gap:8px;padding-top:21px;padding-bottom:3px}
 .studio .recent-paper .paper-drag-handle{padding-top:25px}
 .studio .paper .eyebrow{font:750 10px var(--display);letter-spacing:.145em;color:#595944;white-space:nowrap}

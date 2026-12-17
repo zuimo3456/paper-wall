@@ -68,7 +68,14 @@ export function paperTexture(paper:HTMLElement):Promise<PaperTexture>{
     const scale=Math.min(window.matchMedia("(pointer:coarse)").matches?2.4:3,Math.max(2,window.devicePixelRatio||1),4000/paper.offsetHeight);
     try{
       const tape=source.querySelector<HTMLElement>(":scope > .tape");let tapeCanvas:HTMLCanvasElement|null=null;
-      if(tape){tape.style.transform="none";tapeCanvas=await compatibleSnapshot(tape,tape.offsetWidth,tape.offsetHeight,scale);tape.remove();}
+      if(tape){
+        // The part on the paper belongs in its UV texture. Capture the loose
+        // end separately without baking its rotation twice.
+        const transform=tape.style.transform;
+        tape.style.transform="none";
+        tapeCanvas=await compatibleSnapshot(tape,tape.offsetWidth,tape.offsetHeight,scale);
+        tape.style.transform=transform;
+      }
       const canvas=await compatibleSnapshot(source,paper.offsetWidth,paper.offsetHeight,scale);
       return {paper:canvas,tape:tapeCanvas};
     }finally{container.remove();}
