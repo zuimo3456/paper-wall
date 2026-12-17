@@ -51,7 +51,7 @@ const now = () => Date.now();
 const paperTilt=()=>(Math.random()-.5)*2.4;
 function today() {return new Intl.DateTimeFormat("zh-CN",{month:"long",day:"numeric",weekday:"long"}).format(new Date());}
 
-export default function Wall({accountControls,onUnauthorized,dataSource,syncLabel}:{accountControls?:ReactNode;onUnauthorized?:()=>void;dataSource?:WallSource;syncLabel?:string}={}) {
+export default function Wall({accountControls,onUnauthorized,dataSource,syncLabel,zonesEnabled=true}:{zonesEnabled?:boolean;accountControls?:ReactNode;onUnauthorized?:()=>void;dataSource?:WallSource;syncLabel?:string}={}) {
   const unauthorizedRef=useRef(onUnauthorized);
   const [items,setItems]=useState<SavedItem[]>([]);
   const itemsRef=useRef(items);
@@ -535,12 +535,12 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
       {papers.map(p=><button key={p.id} onClick={()=>openReader(p.id)}><i className={p.color}/><span><b>{p.title}</b><small>{p.stages.find(s=>!s.done)?.text||"全部完成"}</small></span><em>{p.stages.filter(s=>s.done).length} / {p.stages.length}</em><ChevronRight size={15}/></button>)}
     </section>:null}
     {draft?<div className="arrange-bar" role="status">
-      <strong>{arranging?"保存位置中…":"按分区整理 · 预览"}</strong>
+      <strong>{arranging?"保存位置中…":zonesEnabled?"按分区整理 · 预览":"整理纸墙 · 预览"}</strong>
       <button disabled={arranging} onClick={()=>setDraft(null)}>取消</button>
       <button className="primary" disabled={arranging} onClick={()=>void applyLayout()}>应用</button>
     </div>:<div className="wall-controls">
       <button className="toc-button" onClick={()=>setIndexOpen(true)} aria-haspopup="dialog"><BookOpen size={16}/>目录</button>
-      <button aria-label="整理纸墙" className="fit-button arrange" disabled={!papers.length||arranging||!!pending.size} onClick={previewLayout} title="按分区排列，先预览再应用"><LayoutGrid size={16}/><span>整理</span></button>
+      <button aria-label="整理纸墙" className="fit-button arrange" disabled={!papers.length||arranging||!!pending.size} onClick={previewLayout} title={zonesEnabled?"按分区排列，先预览再应用":"整理纸墙，先预览再应用"}><LayoutGrid size={16}/><span>整理</span></button>
       {previousLayout.length?<button className="fit-button" aria-label="撤销整理" title="撤销上次整理" disabled={arranging} onClick={()=>void applyLayout(true)}><Undo2 size={16}/></button>:null}
       <span className="control-divider"/>
       <IconButton label="缩小墙面" name="minus" onClick={()=>zoom(1/1.15)}/>
@@ -568,7 +568,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     </Modal>:null}
     {error?<div className="error-banner" role="alert"><span>{error}</span><button className="text-button" onClick={()=>void refresh()} disabled={pending.size>0}><Icon name="refresh" size={15}/>重试</button></div>:null}
     {notice?<div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15}/></span>{notice.text}{notice.undo?<button onClick={()=>{notice.undo?.();setNotice(null);}}>撤销</button>:null}<IconButton name="close" label="关闭提示" onClick={()=>setNotice(null)}/></div>:null}
-    {editor?<EditDialog key={editor.original?.id||editor.mode} editor={editor} zones={zones} onClose={()=>setEditor(null)} onSubmit={submitEditor} onArchive={editor.original?()=>void archive(editor.original!).then(ok=>{if(ok)setEditor(null);}):undefined}/>:null}
+    {editor?<EditDialog zonesEnabled={zonesEnabled} key={editor.original?.id||editor.mode} editor={editor} zones={zones} onClose={()=>setEditor(null)} onSubmit={submitEditor} onArchive={editor.original?()=>void archive(editor.original!).then(ok=>{if(ok)setEditor(null);}):undefined}/>:null}
     {archiveOpen?<ArchiveDialog items={archived} pending={pending} onClose={()=>setArchiveOpen(false)} onRestore={restore} onExport={exportData}/>:null}
   </div>;
 }
@@ -602,7 +602,7 @@ function Modal({children,onClose,label,className=""}:{children:ReactNode;onClose
   },[]);
   return <div className="modal-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)onClose();}}><div ref={ref} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={label}>{children}</div></div>;
 }
-function EditDialog({editor,zones,onClose,onSubmit,onArchive}:{editor:Editor;zones:string[];onClose:()=>void;onSubmit:(data:{title:string;note:string;zone:string;color:Paper["color"];stages:Paper["stages"]})=>Promise<boolean>;onArchive?:()=>void}) {
+function EditDialog({editor,zones,zonesEnabled,onClose,onSubmit,onArchive}:{editor:Editor;zonesEnabled:boolean;zones:string[];onClose:()=>void;onSubmit:(data:{title:string;note:string;zone:string;color:Paper["color"];stages:Paper["stages"]})=>Promise<boolean>;onArchive?:()=>void}) {
   const old=editor.original;
   const [title,setTitle]=useState(old?.title||"");const [note,setNote]=useState(old?.note||"");
   const [color,setColor]=useState<Paper["color"]>(old?.kind==="paper"?old.color:"linen");
@@ -613,9 +613,9 @@ function EditDialog({editor,zones,onClose,onSubmit,onArchive}:{editor:Editor;zon
   const close=useCallback(()=>{if(!busyRef.current)onClose();},[onClose]);
   async function submit(e:FormEvent){e.preventDefault();if(busyRef.current)return;const cleanStages=stages.filter(s=>s.text.trim()).map(s=>({...s,text:s.text.trim()}));if(!title.trim()){setValidation("先给这件事写个名字吧。");return;}if(editor.mode==="paper"&&!cleanStages.length){setValidation("至少写下一个阶段。");return;}setValidation("");busyRef.current=true;setBusy(true);try{const ok=await onSubmit({title:title.trim(),note:note.trim(),zone:zone.trim(),color,stages:cleanStages});if(!ok)setValidation("这次还没有保存成功。你的文字保留在这里，请核对墙面后重试。");}finally{busyRef.current=false;setBusy(false);}}
   return <Modal onClose={close} label={old?"编辑事项":"贴下一个新计划"} className="edit-modal"><div className="modal-header"><div><span className="eyebrow">PAPERWALL / EDIT</span><h2>{editor.mode==="todo"?"编辑这件小事":old?"整理这张纸":"贴下一个新计划"}</h2></div><IconButton label="关闭编辑" name="close" onClick={close} disabled={busy}/></div><form onSubmit={submit}><div className="editor-body"><label className="field-label" htmlFor="item-title">{editor.mode==="paper"?"这件事叫什么？":"事项名称"}</label><input className="title-input" id="item-title" placeholder={editor.mode==="paper"?"例如，准备一次旅行":"写下想做的事"} value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} required disabled={busy}/><label className="field-label" htmlFor="item-note">留一句话 <span>可选</span></label><textarea id="item-note" className="note-input" placeholder="给这件事加一点说明…" value={note} onChange={e=>setNote(e.target.value)} maxLength={2000} rows={2} disabled={busy}/>
-      {editor.mode==="paper"?<><label className="field-label" htmlFor="paper-zone">分区 <span>可选，输入新名称或选择已有分区</span></label>
+      {editor.mode==="paper"?<>{zonesEnabled&&<><label className="field-label" htmlFor="paper-zone">分区 <span>可选，输入新名称或选择已有分区</span></label>
         <input className="note-input zone-input" list="paper-zones" id="paper-zone" placeholder="例如，学习" value={zone} onChange={e=>setZone(e.target.value)} maxLength={24} disabled={busy}/>
-        <datalist id="paper-zones">{Array.from(new Set([...zones,"学习","工作","生活"])).map(z=><option key={z} value={z}/>)}</datalist>
+        <datalist id="paper-zones">{Array.from(new Set([...zones,"学习","工作","生活"])).map(z=><option key={z} value={z}/>)}</datalist></>}
         <div className="field-label stage-label">计划步骤 <span>拖动左侧手柄排序，点 ＋ 在下方插入</span></div>
         <StageEditor stages={stages} setStages={setStages} busy={busy}/>
 <div className="paper-color-row"><span className="field-label">纸张颜色</span><div className="color-options">{paperColors.map(c=><button type="button" className={`color-swatch ${c.id} ${color===c.id?"selected":""}`} key={c.id} title={c.label} aria-label={`${c.label}纸张`} aria-pressed={color===c.id} disabled={busy} onClick={()=>setColor(c.id)}>{color===c.id?<Icon name="check" size={14}/>:null}</button>)}</div></div></>:null}

@@ -61,7 +61,9 @@ try{
     assert.equal((await request(`/api/auth/${route}`,{method:'POST',body:{email,password:initialPassword}})).status,404);
   }
   for(const route of ['/api/items','/api/export'])assert.equal((await request(route)).status,401);
-  assert.equal((await (await request('/api/runtime')).json()).icpNumber,icpNumber);
+  const runtimeInfo=await (await request('/api/runtime')).json();
+  assert.equal(runtimeInfo.icpNumber,icpNumber);
+  assert.equal(runtimeInfo.paperZones,true);
 
   const item={id:randomUUID(),title:'测试事项',kind:'todo',note:'',createdAt:Date.now(),archivedAt:null};
   assert.equal((await request('/api/items',{method:'PUT',cookie:cookieA,body:{item,revision:0}})).status,200);

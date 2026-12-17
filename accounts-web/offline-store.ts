@@ -1,7 +1,7 @@
 import type {SavedItem, WallItem} from "../lib/wall-model";
 
 export type CachedUser = {id:string; name:string; email:string; emailVerified:boolean};
-export type CachedRuntime = {stage:"local-preview"|"controlled"|"owner-only"; emailMode:"local-preview"|"disabled"|"ses"; accountOperationsEnabled:boolean; icpNumber?:string};
+export type CachedRuntime = {stage:"local-preview"|"controlled"|"owner-only"; emailMode:"local-preview"|"disabled"|"ses"; accountOperationsEnabled:boolean; paperZones?:boolean; icpNumber?:string};
 export type CachedIdentity = {user:CachedUser; runtime:CachedRuntime};
 export type Change = {token:string; item:WallItem; baseRevision:number; localRevision:number; updatedAt:number};
 export type Conflict = {token:string; local:WallItem; remote:SavedItem|null};
