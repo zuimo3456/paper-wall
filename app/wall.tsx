@@ -12,27 +12,9 @@ import {BookOpen, LayoutGrid, Scan, ChevronLeft, ChevronRight, GripVertical, Sea
 import {arrangePapers, fitBounds, type Move} from "../lib/wall-layout";
 import {animateArchive} from "../lib/wall-archive";
 import type {WallSource} from "../lib/wall-source";
+import {wallSurfaceStyle,zoomAt,type View} from "../lib/wall-camera";
 const ITEMS_URL=(import.meta.env.VITE_WALL_API_BASE||"").replace(/\/$/,"")+"/api/items";
 
-type View = { x: number; y: number; scale: number; overviewTop?:number };
-
-// All wall layers repeat together after five 384px plaster tiles. Recycle
-// the same painted surface by translating it a full period at a time.
-const wallPeriod=1920;
-function wallSurfaceStyle(camera:View, from:View):React.CSSProperties {
-  const extent=(axis:"x"|"y")=>{
-    const start=-from[axis]/from.scale, end=-camera[axis]/camera.scale;
-    const origin=Math.floor(Math.min(start,end)/wallPeriod)*wallPeriod;
-    // During the arrange animation both camera positions must be covered.
-    const extra=Math.abs(end-start)+wallPeriod;
-    return {origin,size:`calc(${100/Math.min(camera.scale,from.scale)}% + ${extra}px)`};
-  };
-  const x=extent("x"),y=extent("y");
-  return {
-    width:x.size,height:y.size,
-    transform:`translate3d(${x.origin}px,${y.origin}px,0)`
-  };
-}
 type Editor = { mode: "todo" | "paper"; original?: SavedContentItem; at?: {x:number;y:number} };
 type PaperItem = SavedItem & Paper;
 type TodoItem = SavedItem & Todo;
@@ -322,7 +304,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
   function zoom(factor:number,anchor?:{x:number;y:number}) {
     const rect=viewport.current?.getBoundingClientRect();if(!rect)return;
     const a=anchor||{x:rect.width/2,y:rect.height/2};
-    setView(v=>{const scale=clamp(v.scale*factor,Math.min(v.scale,.3),1.8);const ratio=scale/v.scale;return {scale,x:a.x-(a.x-v.x)*ratio,y:a.y-(a.y-v.y)*ratio};});
+    setView(v=>zoomAt(v,factor,a));
   }
   function fitAll() {
     const rect=viewport.current?.getBoundingClientRect();if(!rect)return;
@@ -337,9 +319,12 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     const el=viewport.current;if(!el)return;
     const wheel=(event:WheelEvent)=>{
       if((event.target as HTMLElement).closest("button,input,textarea,.modal,.todo-scroll"))return;
-      event.preventDefault();const rect=el.getBoundingClientRect();
+      event.preventDefault();
+      if(!event.deltaY||el.inert)return;
+      const rect=el.getBoundingClientRect();
       const a={x:event.clientX-rect.left,y:event.clientY-rect.top};
-      setView(v=>{const scale=clamp(v.scale*Math.exp(-event.deltaY*.0012),Math.min(v.scale,.3),1.8),r=scale/v.scale;return {scale,x:a.x-(a.x-v.x)*r,y:a.y-(a.y-v.y)*r};});
+      const factor=Math.exp(-event.deltaY*.0012);
+      setView(v=>zoomAt(v,factor,a));
     };
     el.addEventListener("wheel",wheel,{passive:false});return()=>el.removeEventListener("wheel",wheel);
   },[]);

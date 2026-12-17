@@ -2,7 +2,31 @@ import assert from "node:assert/strict";
 import {arrangePapers,fitBounds} from "../lib/wall-layout.ts";
 import {overlaps,paperBounds} from "../lib/paper-placement.ts";
 import {paperSchema} from "../lib/wall-model.ts";
+import {wallSurfaceStyle,zoomAt} from "../lib/wall-camera.ts";
 import {randomUUID} from "node:crypto";
+
+const anchor={x:739,y:431};
+const start={x:-422,y:81,scale:1};
+const surface=wallSurfaceStyle(start,start);
+let camera=start;
+for(let i=0;i<480;i++){
+  const factor=Math.exp((Math.floor(i/80)%2?1:-1)*.0252);
+  const next=zoomAt(camera,factor,anchor);
+  for(const axis of ["x","y"]){
+    assert.ok(Math.abs((anchor[axis]-camera[axis])/camera.scale-(anchor[axis]-next[axis])/next.scale)<1e-8);
+  }
+  const style=wallSurfaceStyle(next,next);
+  assert.equal(style.width,surface.width);
+  assert.equal(style.height,surface.height);
+  if(camera.scale===next.scale)assert.equal(next,camera);
+  camera=next;
+}
+assert.equal(camera.scale,1.8);
+assert.equal(zoomAt(start,.01,anchor).scale,.3);
+const overview={...start,scale:.17};
+assert.equal(zoomAt(overview,.5,anchor),overview);
+assert.equal(wallSurfaceStyle(overview,overview).width,wallSurfaceStyle({...overview,scale:.24},{...overview,scale:.24}).width);
+console.log("PASS anchored wheel reversal, zoom limits and stable wall dimensions");
 
 const recent=paperBounds({x:56,y:62},326,538,-1.3);
 const sample=Array.from({length:15},(_,i)=>({id:randomUUID(),zone:["学习","创作","生活"][i%3],x:i*17,y:112,width:304,height:260+(i%4)*133,tilt:i%2?5:-5}));
