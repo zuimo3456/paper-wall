@@ -1,4 +1,5 @@
 @import "./wall-studio.css";
+@import "./wall-glass.css";
 .wall-viewport{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 .wall-viewport :is(input,textarea,[contenteditable=true]){-webkit-user-select:text;user-select:text}
 .paper{transform:rotate(var(--tilt,-1deg));transform-origin:50% 8px;animation:paper-appear .5s ease both;transition:box-shadow .2s ease}

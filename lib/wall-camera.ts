@@ -1,7 +1,7 @@
 export type View = {x:number;y:number;scale:number;overviewTop?:number};
 const minScale=.3;
 const maxScale=1.8;
-// Five 384px plaster tiles line up with both bands of light.
+// Shift the surface by two complete 960px mineral tiles to keep the grain aligned.
 const wallPeriod=1920;
 
 export function zoomAt(view:View,factor:number,anchor:{x:number;y:number}):View {
@@ -13,8 +13,8 @@ export function zoomAt(view:View,factor:number,anchor:{x:number;y:number}):View 
 }
 
 export function wallSurfaceStyle(camera:View,from:View) {
-  // Keep one stable surface throughout normal zoom. Resizing the blended
-  // plaster layer on each wheel tick forces WebView2 to raster it again.
+  // Keep one stable surface throughout normal zoom. Resizing the texture
+  // on each wheel tick forces WebView2 to raster it again.
   // Only fit-all and layout preview may need more coverage.
   // Below 30% grow by whole octaves, so leaving overview also reuses tiles.
   const scale=Math.min(camera.scale,from.scale);

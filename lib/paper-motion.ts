@@ -74,6 +74,25 @@ function localPoint(paper:HTMLElement,clientX:number,clientY:number){
   return {scale,cos,sin,x:paper.offsetWidth/2+x*cos+y*sin,y:paper.offsetHeight/2-x*sin+y*cos};
 }
 
+// The WebGL canvas includes padding for curling and shadows. Use the visible
+// sheet's projection instead of that canvas rectangle for toolbar occlusion.
+export function visiblePaperBounds(paper:HTMLElement){
+  const rect=paper.getBoundingClientRect(),sim=simulations.get(paper);
+  if(!sim)return rect;
+  const {width,height,nodes}=sim.cloth;
+  const {scale,cos,sin}=localPoint(paper,rect.left,rect.top);
+  const cx=(rect.left+rect.right)/2,cy=(rect.top+rect.bottom)/2;
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const p of nodes){
+    const w=1-p.z/1000;
+    const x=(p.x-width/2)/w,y=(p.y-height/4)/w-height/4;
+    const px=cx+scale*(x*cos-y*sin),py=cy+scale*(x*sin+y*cos);
+    left=Math.min(left,px);right=Math.max(right,px);
+    top=Math.min(top,py);bottom=Math.max(bottom,py);
+  }
+  return {left,top,right,bottom};
+}
+
 // A folded corner can cover the DOM tape, another paper or an action button.
 // Use the same visible mesh for the capture and bubble phases of a press.
 export function liftedPaperAt(root:HTMLElement|null,clientX:number,clientY:number){

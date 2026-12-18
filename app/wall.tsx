@@ -3,7 +3,8 @@
 import {PaperwallBrand} from "./paperwall-brand";
 import { useState, useRef, useEffect, useLayoutEffect, useEffectEvent, useCallback, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { withoutServerFields, RECENT_LAYOUT_ID, type SavedItem, type SavedContentItem, type WallLayout, type WallItem, type Paper, type Todo } from "../lib/wall-model";
-import { installPaperMotion, liftedPaperAt, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion } from "../lib/paper-motion";
+import { installPaperMotion, liftedPaperAt, dragPaperMotion, releasePaper, peelPaper, warmTouchPaperMotion, visiblePaperBounds } from "../lib/paper-motion";
+import {installWallGlass} from "../lib/wall-glass";
 import { newId } from "../lib/new-id";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
@@ -78,6 +79,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
   const initialView=useRef(false);
   const placementQueue=useRef<Promise<void>>(Promise.resolve());
   useEffect(()=>{if(plane.current)return installPaperMotion(plane.current);},[]);
+  useEffect(()=>{if(plane.current)return installWallGlass(plane.current,visiblePaperBounds);},[]);
   useEffect(()=>{
     if(!loaded||!plane.current)return;
     const timer=window.setTimeout(()=>{if(plane.current)warmTouchPaperMotion(plane.current);},280);
@@ -356,7 +358,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
     e.currentTarget.setPointerCapture(e.pointerId);points.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
     const p=pointSummary();pan.current={view:viewRef.current,point:p.center,distance:p.distance,count:p.count};setDragging(true);
   }
-  function movePan(e:ReactPointerEvent<HTMLDivElement>) {
+  function movePan(e:ReactPointerEvent<HTMLElement>) {
     if(!points.current.has(e.pointerId)||!pan.current)return;
     if(e.pointerType==="mouse"&&e.buttons===0){endPan(e);return;}
     points.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const p=pointSummary(),initial=pan.current;
@@ -491,7 +493,19 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
         </section>
   );
   return <div className={`app-shell studio ${draft?"layout-preview":""}`}>
-    <header className="topbar" inert={!!draft||arranging}><a className="brand" href={import.meta.env.BASE_URL||"/"} aria-label="纸上paperwall 首页"><PaperwallBrand/></a><span className="brand-divider"/><span className="room-label">我的纸墙</span><div className="topbar-right"><span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span>{accountControls}<button className="quiet-button archive-button" aria-label={"归档盒 "+archived.length} onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button><button className="primary add-paper" aria-label="贴一张纸" onClick={newPaper} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button></div></header>
+    <header className="topbar" inert={!!draft||arranging}
+      onPointerDown={e=>{if(e.target===e.currentTarget&&!points.current.size)startPan(e);}}
+      onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan}
+      onLostPointerCapture={e=>{if(e.target===e.currentTarget&&points.current.has(e.pointerId))endPan(e);}}>
+      <a className="brand" href={import.meta.env.BASE_URL||"/"} aria-label="纸上paperwall 首页"><PaperwallBrand/></a>
+      <span className="brand-divider"/><span className="room-label">我的纸墙</span>
+      <div className="topbar-right">
+        <span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span>
+        {accountControls}
+        <button className="quiet-button archive-button" aria-label={"归档盒 "+archived.length} onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button>
+        <button className="primary add-paper" aria-label="贴一张纸" onClick={newPaper} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button>
+      </div>
+    </header>
     <main ref={viewport} inert={!!draft||arranging}
       onDragStartCapture={e=>{
         if(!(e.target as Element).closest("input,textarea,[contenteditable=true]"))e.preventDefault();
