@@ -27,7 +27,7 @@ export function installWallGlass(plane: HTMLElement, bounds: (paper: HTMLElement
   function paint() {
     frame = 0;
     // Batch all layout reads before writes. Never trigger a React render on pan.
-    const boxes = papers.map(bounds);
+    const boxes = papers.filter(el=>!el.classList.contains("zone-hidden")).map(bounds);
     const masks = bars.map(bar => frostMask(bar.getBoundingClientRect(), boxes));
     if (moving) {
       moving = [plane,...papers].some(el => el.getAnimations().some(a =>
@@ -50,7 +50,7 @@ export function installWallGlass(plane: HTMLElement, bounds: (paper: HTMLElement
     bars = Array.from(shell.querySelectorAll<HTMLElement>(":scope > .topbar,:scope > .wall-controls,:scope > .arrange-bar"));
     for (const el of [...bars, ...papers, shell]) sizes.observe(el);
     for (const el of [plane, ...papers]) {
-      motion.observe(el, {attributes:true, attributeFilter:["style","data-flex-depth"]});
+      motion.observe(el, {attributes:true, attributeFilter:["style","data-flex-depth","inert"]});
     }
     schedule();
   }

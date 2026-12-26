@@ -1,9 +1,10 @@
+import {eraseDrafts} from "../lib/editor-drafts.ts";
 import type {SavedItem, WallItem} from "../lib/wall-model";
 
 export type CachedUser = {id:string; name:string; email:string; emailVerified:boolean};
 export type CachedRuntime = {stage:"local-preview"|"controlled"|"owner-only"; emailMode:"local-preview"|"disabled"|"ses"; accountOperationsEnabled:boolean; paperZones?:boolean; icpNumber?:string};
 export type CachedIdentity = {user:CachedUser; runtime:CachedRuntime};
-export type Change = {token:string; item:WallItem; baseRevision:number; localRevision:number; updatedAt:number};
+export type Change = {afterPaper?:string; token:string; item:WallItem; base?:WallItem; baseRevision:number; localRevision:number; updatedAt:number};
 export type Conflict = {token:string; local:WallItem; remote:SavedItem|null};
 export type WallState = {version:1; items:SavedItem[]; changes:Record<string,Change>; conflicts:Record<string,Conflict>; lastSync:number; counter:number};
 export const emptyWall = ():WallState => ({version:1,items:[],changes:{},conflicts:{},lastSync:0,counter:0});
@@ -52,5 +53,6 @@ export async function rememberIdentity(identity:CachedIdentity|null){
   const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction("records","readwrite");tx.objectStore("records").put(safe,"active-identity");tx.oncomplete=()=>resolve();tx.onabort=()=>reject(new Error("无法保存设备登录信息。"));});
 }
 export async function erasePrivateWall(userId:string){
+  try{eraseDrafts(userId);localStorage.removeItem("paperwall.folds.v1:"+encodeURIComponent(userId));}catch{/* IndexedDB cleanup must still run if storage is blocked. */}
   const db=await database();await new Promise<void>((resolve,reject)=>{const tx=db.transaction("records","readwrite"),store=tx.objectStore("records");store.delete(`wall:${userId}`);store.put(null,"active-identity");tx.oncomplete=()=>resolve();tx.onabort=()=>reject(new Error("无法清理本机数据。"));});
 }

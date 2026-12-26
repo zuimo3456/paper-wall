@@ -1,4 +1,5 @@
-import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from "react";
+import {useCallback,useEffect,useEffectEvent,useRef,useState,type FormEvent,type ReactNode} from "react";
+import {syncLabel} from "./sync-label";
 import Wall from "../app/wall";
 import {OfflineWall,type SyncState} from "./offline-wall";
 import {type CachedRuntime as Runtime,privateWallStore,readIdentity,rememberIdentity,erasePrivateWall} from "./offline-store";
@@ -106,27 +107,45 @@ export default function AccountsApp(){
   </div>;
   return <Login onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&link.verified?(link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
 }
-function PrivateWall({user,zonesEnabled,onUnauthorized,accountControls,clientRef}:{user:User;zonesEnabled:boolean;onUnauthorized:()=>void;accountControls:ReactNode;clientRef:{current:OfflineWall|null}}){
-  const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher:apiFetch}));
+export function PrivateWall({user,zonesEnabled,onUnauthorized,accountControls,clientRef,fetcher=apiFetch}:{fetcher?:typeof apiFetch;user:User;zonesEnabled:boolean;onUnauthorized:()=>void;accountControls:ReactNode;clientRef:{current:OfflineWall|null}}){
+  const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher}));
   const [status,setStatus]=useState<SyncState>(source.status),[conflictsOpen,setConflictsOpen]=useState(false),[error,setError]=useState("");
+  const expireSession=useEffectEvent(onUnauthorized);
   useEffect(()=>{
     clientRef.current=source;
-    const unsubscribe=source.subscribe(()=>{setStatus(source.status);if(source.status.phase==="unauthorized")onUnauthorized();});
+    const unsubscribe=source.subscribe(()=>{setStatus(source.status);if(source.status.phase==="unauthorized")expireSession();});
     const online=()=>{void source.sync();};const offline=()=>{void source.sync();};
     window.addEventListener("online",online);window.addEventListener("offline",offline);
     return()=>{unsubscribe();source.close();if(clientRef.current===source)clientRef.current=null;window.removeEventListener("online",online);window.removeEventListener("offline",offline);};
-  },[source,clientRef,onUnauthorized]);
-  const label=status.phase==="offline"?(status.pending?`离线 · ${status.pending} 项已存本机`:"离线 · 已存本机"):status.phase==="syncing"?"正在同步":status.conflicts.length?`${status.conflicts.length} 项需核对`:status.pending?`${status.pending} 项待同步`:status.lastSync?"已同步":"正在打开墙面";
-  async function resolve(id:string,choice:"local"|"remote",token:string){try{await source.resolve(id,choice,token);setError("");}catch(e){setError(e instanceof Error?e.message:"暂时无法处理，请重试。");}}
+  },[source,clientRef]);
+  const [details,setDetails]=useState(false);
+  useEffect(()=>{if(!status.conflicts.length){setConflictsOpen(false);setError("");}},[status.conflicts.length]);
+  const label=syncLabel(status);
+  const tone=status.phase==="error"?"error":status.phase==="offline"||status.conflicts.length?"waiting":status.phase==="syncing"||status.pending?"saving":"saved";
+  async function resolve(id:string,choice:"local"|"remote"|"both",token:string){try{await source.resolve(id,choice,token);setError("");}catch(e){setError(e instanceof Error?e.message:"暂时无法处理，请重试。");}}
   return <>
-    <Wall zonesEnabled={zonesEnabled} dataSource={source} syncLabel={label} accountControls={accountControls}/>
+    <Wall zonesEnabled={zonesEnabled} dataSource={source} accountId={user.id} accountControls={accountControls}
+      syncControl={<button type="button" className={"sync-status "+tone} aria-haspopup="dialog" title="查看同步详情" onClick={()=>setDetails(true)}><span/>{label}</button>}/>
+    {details&&<ConflictDialog onClose={()=>setDetails(false)} label="同步详情">
+      <h2>{label}</h2>
+      <p>上次成功同步　{status.lastSync?new Date(status.lastSync).toLocaleString("zh-CN",{hour12:false}):"暂无记录"}</p>
+      <p>{status.pending} 项待同步　·　{status.conflicts.length} 项需核对</p>
+      {status.message&&<p role="alert">{status.message}</p>}
+      <p>未提交的编辑草稿只保存在这台设备上。</p>
+      <div className="sync-actions">
+        {status.conflicts.length>0&&<button onClick={()=>{setDetails(false);setConflictsOpen(true);}}>核对修改</button>}
+        <button disabled={status.phase==="syncing"} onClick={()=>void source.sync(true)}>{status.phase==="error"?"重试同步":"立即同步"}</button>
+      </div>
+    </ConflictDialog>}
     {status.conflicts.length?<button className="sync-conflict-button" onClick={()=>setConflictsOpen(true)}>另一台设备也修改了 {status.conflicts.length} 条内容，点此核对</button>:null}
     {status.phase==="error"?<div className="account-message" role="alert">{status.message}<button onClick={()=>void source.sync()}>重试同步</button></div>:null}
-    {conflictsOpen&&status.conflicts.length?<ConflictDialog onClose={()=>setConflictsOpen(false)}><h2>选择这条事项的内容</h2><p>两份修改都已保留在这台设备。确认后，将采用所选内容；其他事项继续同步。</p>{status.conflicts.map(conflict=><section className="sync-conflict" key={conflict.local.id}><h3>{conflict.local.title}</h3><div className="sync-comparison"><div><strong>这台设备的修改</strong><ConflictContent item={conflict.local}/><button onClick={()=>void resolve(conflict.local.id,"local",conflict.token)}>采用本机内容</button></div><div><strong>云端的内容</strong>{conflict.remote?<ConflictContent item={conflict.remote}/>:<p>云端没有这条事项</p>}<button onClick={()=>void resolve(conflict.local.id,"remote",conflict.token)}>采用云端内容</button></div></div></section>)}{error?<p role="alert">{error}</p>:null}</ConflictDialog>:null}
+    {conflictsOpen&&status.conflicts.length?<ConflictDialog onClose={()=>setConflictsOpen(false)}><h2>选择这条事项的内容</h2><p>两份修改都已保留在这台设备。可以选择一份，或保留云端原件并将本机修改另存为副本。</p>{status.conflicts.map(conflict=><section className="sync-conflict" key={conflict.local.id}><h3>{conflict.local.title}</h3><div className="sync-comparison"><div><strong>这台设备的修改</strong><ConflictContent item={conflict.local}/><button onClick={()=>void resolve(conflict.local.id,"local",conflict.token)}>采用本机内容</button></div><div><strong>云端的内容</strong>{conflict.remote?<ConflictContent item={conflict.remote}/>:<p>云端没有这条事项</p>}<button onClick={()=>void resolve(conflict.local.id,"remote",conflict.token)}>采用云端内容</button></div></div>
+    {conflict.remote&&conflict.local.kind!=="layout"&&<div className="sync-actions"><button onClick={()=>void resolve(conflict.local.id,"both",conflict.token)}>保留两份</button></div>}
+    </section>)}{error?<p role="alert">{error}</p>:null}</ConflictDialog>:null}
   </>;
 }
 function ConflictContent({item}:{item:import("../lib/wall-model").WallItem}){return <><p>{item.title}</p>{item.kind!=="layout"?<p className="sync-conflict-text">{item.note}</p>:<p>位置：{item.x}，{item.y}</p>}{item.kind==="paper"&&item.zone?<p>分区 · {item.zone}</p>:null}{item.kind==="paper"?<ol>{item.stages.map(stage=><li key={stage.id}>{stage.done?"✓ ":"○ "}{stage.text}</li>)}</ol>:null}{item.kind!=="layout"?<small>{item.archivedAt?"已归档":"未归档"}{item.kind==="paper"?` · 位置 ${item.x}，${item.y}`:""}</small>:null}</>;}
-function ConflictDialog({children,onClose}:{children:ReactNode;onClose:()=>void}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className="account-settings sync-conflicts"><button className="sync-conflicts-close" aria-label="关闭同步核对" onClick={onClose}>×</button>{children}</dialog>;}
+function ConflictDialog({children,onClose,label="同步核对"}:{children:ReactNode;onClose:()=>void;label?:string}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} aria-label={label} className="account-settings sync-conflicts"><button className="sync-conflicts-close" aria-label={"关闭"+label} onClick={onClose}>×</button>{children}</dialog>;}
 function Login({onSignedIn,connectionError,notice,retry,emailMode,ownerOnly,icpNumber}:{onSignedIn:()=>Promise<void>;connectionError:string;notice:string;retry:()=>void;emailMode:Runtime["emailMode"];ownerOnly:boolean;icpNumber?:string}){
   const [mode,setMode]=useState<"login"|"register"|"forgot"|"verify">("login"),[email,setEmail]=useState(""),[name,setName]=useState(""),[password,setPassword]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[showPassword,setShowPassword]=useState(false),[sent,setSent]=useState("");

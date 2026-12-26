@@ -1,0 +1,77 @@
+.studio .now-dialog{position:fixed;inset:0;margin:auto;max-width:none;max-height:none;width:min(460px,94vw);padding:0;border:0;background:transparent;color:#192841;overflow:visible}
+.now-dialog::backdrop{background:rgba(26,43,71,.38);backdrop-filter:blur(6px)}
+.now-dialog.now-active{width:min(1180px,96vw)}
+.now-active::backdrop{background:radial-gradient(ellipse at 50% 42%,#32476699,#142442c9);backdrop-filter:blur(9px)}
+.now-panel{display:flex;flex-direction:column;max-height:90dvh;padding:22px 26px 24px;border-radius:23px;background:#fafbfd;box-shadow:0 22px 80px #17284838,inset 0 1px white}
+.now-panel header,.now-panel footer,.now-meta,.now-actions,.studio .editor-tools,.studio .index-create{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.now-panel header span,.now-panel button,.editor-tools button,.index-create button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:550}
+.now-panel header span{font-weight:650;color:#3054be}
+.now-panel button{border-radius:11px;min-height:36px;min-width:36px;transition:background .2s,transform .2s}
+.now-panel button:disabled{opacity:.45}
+.now-panel button:hover:enabled{background:#2648770d}
+.now-panel button:active:enabled{transform:scale(.98)}
+.now-panel h2{font-size:24px;letter-spacing:-.03em;line-height:1.35;margin:15px 0 7px}
+.now-panel p{font-size:14px;color:#5b6980;line-height:1.6;margin:0}
+.now-options{grid-template-columns:minmax(0,1fr);min-height:0;overflow:auto;overscroll-behavior:contain;margin:20px -6px;padding:0 6px;display:grid;gap:7px}
+.now-options button{width:100%;padding:14px;text-align:left;border:1px solid #dce3ee;background:white;gap:14px;min-width:0}
+.now-options button[aria-pressed=true]{border-color:#7694ec;background:#eef3ff}
+.now-options span{flex:1;min-width:0}
+.now-options :is(small,b){display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.now-options small{font-size:12px;color:#53617a;margin-top:5px;font-weight:400}
+.now-options em{display:grid;place-items:center;font:600 12px var(--display,sans-serif);width:21px;height:21px;background:#3257c9;border-radius:50%;color:white}
+.now-options em:empty{border:1px solid #bbc5d5;background:white}
+.now-dialog .linen{--stock:#fffdf5}
+.now-dialog .rose{--stock:#f9dfd6}
+.now-dialog .sage{--stock:#deebd9}
+.now-dialog .butter{--stock:#fff0b9}
+.now-options i{width:22px;height:29px;border-radius:1px;background:var(--stock);transform:rotate(-6deg);box-shadow:0 0 0 1px #1a275019,1px 2px 4px #15234722}
+.now-panel footer{font-size:13px;color:#516484}
+.now-panel button.now-primary{padding:0 17px;min-height:42px;color:white;background:linear-gradient(#3d65de,#284bc1);box-shadow:0 3px 7px #16367522,inset 0 1px #ffffff55}
+.now-panel button.now-primary:enabled:hover{background:#2444af}
+.now-active .now-panel{padding:0;max-height:96dvh;background:transparent;box-shadow:none}
+.now-active header{color:white;padding:0 15px 10px;flex:none}
+.now-active header button{background:#14254340;border-radius:22px;border:1px solid #ffffff59;padding:0 15px;color:white}
+.now-active header button:enabled:hover{background:#1d335bba}
+.now-spread{display:flex;align-items:stretch;justify-content:center;gap:clamp(15px,2vw,32px);padding:36px 16px 45px;overflow:auto;overscroll-behavior:contain}
+.now-sheet{position:relative;display:flex;flex:1;flex-direction:column;max-width:420px;min-width:0;overflow-wrap:anywhere;padding:clamp(22px,2.4vw,38px);border-radius:3px 3px 8px 2px;background:linear-gradient(113deg,#fff6,transparent 48%,#87623209),var(--stock);box-shadow:0 14px 30px -8px #091a395c,1px 2px 4px #14233944,inset 0 1px white}
+.now-sheet::before{content:"";position:absolute;top:-12px;left:50%;width:90px;height:27px;background:linear-gradient(105deg,#d2ceb6bb,#ebe6d3bb);transform:translateX(-50%) rotate(-4deg);box-shadow:0 1px 1px #21271119}
+.now-sheet:nth-child(2)::before{transform:translateX(-50%) rotate(4deg)}
+.now-meta,.now-task small{font-size:12px;font-weight:600;letter-spacing:.06em;font-variant-numeric:tabular-nums;color:#4b5261}
+.now-meta span:last-child{white-space:nowrap}
+.now-track{height:3px;background:#14223a14;margin:12px 0}
+.now-track i{display:block;height:100%;background:#3758b9;transition:width .45s}
+.now-sheet p{white-space:pre-wrap;color:#515665;max-height:6.4em;overflow:auto}
+.now-task{margin:24px 0;flex:1;padding-top:20px;border-top:1px solid #1a283923}
+.now-task strong{display:block;margin-top:8px;font-size:clamp(18px,1.45vw,22px);line-height:1.55;font-weight:550}
+.now-actions button{font-size:13px}
+.now-actions>svg{color:#337254}
+@media(prefers-reduced-motion:no-preference){
+  .now-task strong,.now-dialog:not(.now-active) .now-panel{animation:now-rise .36s ease-out}
+  @keyframes now-rise{from{opacity:0;transform:translateY(8px)}}
+}
+@media(max-width:900px){
+  .now-spread{display:block;padding:22px 10px}
+  .now-sheet{margin:auto;max-width:480px;padding:22px}
+  .now-sheet+.now-sheet{margin-top:30px}
+  .now-sheet h2{margin-top:4px;font-size:21px}
+  .now-task{margin:14px 0;padding-top:12px}
+}
+@media(max-width:650px){
+  .now-panel{padding:16px}
+  .studio .wall-controls .now-open svg{display:none}
+}
+@media(max-width:400px){
+  .studio .wall-controls .toc-button svg,.studio .wall-controls .control-divider{display:none}
+  .studio .wall-controls .toc-button{padding:0 6px}
+  .studio .wall-controls button{padding-inline:3px;min-width:28px}
+}
+.studio .index-create{padding:0 25px 14px;justify-content:flex-start;flex-wrap:wrap}
+.studio .editor-tools{padding:9px 12px;background:#edf2fb;border-radius:10px;margin:12px 0;flex-wrap:wrap;color:#4e5f7d;font-size:12px}
+.studio .editor-tools label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.studio .editor-tools input[type=checkbox]{width:15px;height:15px;accent-color:#2f52bf}
+.studio .editor-tools select{border:1px solid #d4ddec;background:#fff;color:#2746a2;border-radius:7px;padding:7px;font-size:13px}
+.studio .editor-tools button,.studio .index-create button{font-size:13px;color:#2646a3;min-height:32px;border-radius:7px}
+.studio .index-create button{background:#edf2fb;padding:0 12px}
+.studio :is(.editor-tools,.index-create) button:hover{background:#dde7fe}
+.studio .edit-modal .editor-validation{flex:none;margin:0;padding:8px 24px;color:#9a3823;background:#fff1eb;font-size:13px}
+.studio .edit-modal .stage-warning{font-size:13px;color:#994d2d;margin:6px 0}

@@ -1,0 +1,29 @@
+.studio .draft-line {
+  display:flex; align-items:center; flex:none; gap:10px; margin:0 30px 12px;
+  border:1px solid #2a60ae20; border-radius:12px; padding:7px 12px;
+  background:#eaf2fd; color:#405b83; font-size:12px; line-height:1.55;
+}
+.studio .draft-line span { flex:1 }
+.studio .draft-line button { color:#355ca4; font-weight:600; padding:5px 0 }
+.studio .draft-line.warning { background:#fff2ed; color:#a64026 }
+.studio .modal-footer .save-copy { order:-1; color:#385b97 }
+.studio button.sync-status { min-height:28px; padding:2px 4px; border-radius:8px }
+@media(max-width:650px){
+  .studio .topbar:has(.account-tools) button.sync-status{ min-height:20px; padding:0 4px; transform:translateY(-2px) }
+}
+.studio button.sync-status:hover { background:#3367bf10 }
+.studio .sync-status.waiting>span { background:#bd7924 }
+.studio .sync-status.saving>span { background:#527adb }
+.sync-actions { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; margin-top:18px }
+.sync-actions button { border:1px solid #2c60b432; padding:10px 16px; border-radius:12px; color:#244f99; background:#e9f0fb; font-size:14px }
+.sync-actions button:last-child { color:white; background:#3059c8; box-shadow:inset 0 1px #ffffff45,0 3px 8px #23468b1c }
+.sync-actions button:disabled { opacity:.65 }
+.sync-actions button:active { transform:translateY(1px) }
+.sync-conflicts .sync-comparison { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.sync-conflicts li,.sync-conflict h3 { overflow-wrap:anywhere }
+@media(max-width:650px){
+  .studio .draft-line { margin-inline:18px; font-size:11px }
+  .studio .edit-modal .modal-footer:has(.save-copy) { flex-wrap:wrap; gap:8px }
+  .studio .modal-footer .save-copy { font-size:12px; padding-inline:0 }
+  .sync-conflicts .sync-comparison { grid-template-columns:1fr }
+}

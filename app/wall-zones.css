@@ -1,0 +1,61 @@
+.zone-frame{
+  --ink:hsl(var(--hue) 49% 34%);
+  --line:hsl(var(--hue) 48% 56% / .24);
+  position:absolute;pointer-events:none;user-select:none;border-radius:26px;
+  background:linear-gradient(155deg,#ffffff51,transparent 56%),hsl(var(--hue) 54% 75% / .15);
+  box-shadow:0 0 0 1.25px var(--line),inset 0 1px 1px #fffd,inset 0 0 32px #ffffff26;
+  transition:background-color .17s,box-shadow .17s;
+}
+.zone-rail{
+  position:absolute;inset:9px 14px auto 13px;height:42px;display:flex;align-items:center;
+  color:#243657;pointer-events:none;gap:4px;
+}
+.zone-rail button{
+  pointer-events:auto;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  height:36px;width:36px;touch-action:none;border:0;border-radius:11px;color:#495f78;background:none;
+  transition:color .15s,background .15s;cursor:pointer;
+}
+.zone-rail button:is(:hover,:focus-visible){background:#ffffffbd;color:var(--ink)}
+.zone-rail .zone-handle{
+  min-width:0;flex:1;width:auto;justify-content:flex-start;gap:10px;padding:0 10px;
+  color:#263852;cursor:grab;font:600 17px/1.25 var(--display,system-ui);letter-spacing:.02em
+}
+.zone-rail .zone-handle strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.zone-rail .zone-handle small{
+  font:650 12px/20px system-ui;font-variant-numeric:tabular-nums;padding:0 7px;min-width:20px;
+  border-radius:20px;color:var(--ink);background:#ffffff9c
+}
+.zone-rail .zone-handle svg{opacity:.4;margin-left:auto}
+.zone-rail .zone-marker{
+  flex:none;width:8px;height:16px;border-radius:3px;background:hsl(var(--hue) 54% 51%);
+  box-shadow:inset 0 1px 1px #fffa
+}
+.zone-rail .zone-toggle svg{transition:transform .2s}
+.zone-frame.folded{background:hsl(var(--hue) 60% 97% / .88);box-shadow:0 1px 1px #52688c33,0 5px 0 -1px #f8fbff,0 6px 0 -1px var(--line),0 12px 18px -5px #29394a24}
+.zone-frame.folded .zone-toggle svg{transform:rotate(-90deg)}
+.studio .wall-plane>.paper.zone-hidden{visibility:hidden;pointer-events:none}
+.zone-moving{will-change:translate}
+.zone-moving .zone-handle{cursor:grabbing}
+.zone-frame.zone-moving,.zone-frame.drop-here{
+  box-shadow:0 0 0 2px hsl(var(--hue) 62% 46% / .75),inset 0 1px 1px white,0 12px 36px #234c8720;
+  background-color:hsl(var(--hue) 80% 80% / .28)
+}
+.zone-frame .drop-tag{
+  position:absolute;left:50%;top:-12px;transform:translate(-50%,-100%);white-space:nowrap;
+  background:#244dbb;color:white;font-size:14px;font-weight:550;padding:9px 14px;border-radius:12px
+}
+.layout-preview .zone-frame{transition:left .42s ease,top .42s ease,width .42s ease,height .42s ease}
+.zone-release{
+  pointer-events:none;position:absolute;bottom:108px;left:50%;transform:translateX(-50%);z-index:61;
+  padding:14px 32px;border-radius:16px;border:1px dashed #5d769f;background:#f4f9fff5;color:#304c78;
+  font-size:14px;font-weight:550;box-shadow:0 8px 24px #263d621c;
+}
+.zone-release.over{background:#244dbb;color:white;border-style:solid;border-color:#fff}
+.studio .zone-rename{width:min(400px,calc(100vw - 32px));padding:26px}
+.zone-rename label{display:block;font-size:20px;font-weight:600;margin-bottom:18px}
+.zone-rename input{width:100%;border-radius:12px;border:1px solid #b6c4d7;background:#fff;padding:12px;font-size:16px}
+.zone-rename p{font-size:13px;line-height:1.6;color:#58657c;margin:12px 0 20px}
+.zone-rename footer{display:flex;justify-content:flex-end;gap:18px;align-items:center}
+.zone-rename footer button{min-height:40px}
+.zone-rename .primary{padding:10px 18px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.studio .zone-frame,.zone-rail button,.zone-rail svg{transition:none!important}}

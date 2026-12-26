@@ -1,6 +1,6 @@
 {
   "productName": "纸上paperwall",
-  "version": "0.1.4",
+  "version": "0.1.7",
   "identifier": "cn.zhishangwall.paper.personal",
   "app": {"windows":[{"label":"main","title":"纸上paperwall","width":1200,"height":820,"minWidth":360,"minHeight":560,"create":false}]},
   "bundle": {"android":{"minSdkVersion":24}}
