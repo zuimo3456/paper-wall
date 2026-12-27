@@ -8,38 +8,45 @@ const simulations=new WeakMap<HTMLElement,FlexiblePaper>();
 const live=new Set<FlexiblePaper>();
 const pendingGust=new WeakMap<HTMLElement,{active:boolean;vx:number;vy:number}>();
 
+// One display clock for the whole wall. Coasting sheets use the same
+// cadence as the sheet under the pointer, regardless of the number in flight.
+let frame:number|null=null;
+function paintWall(time:number){
+  frame=null;
+  const stop=reduced();
+  for(const sim of live){
+    if(stop||!sim.paper.isConnected)sim.destroy();
+    else sim.tick(time);
+  }
+  if(live.size&&frame===null)frame=requestAnimationFrame(paintWall);
+}
+
 class FlexiblePaper{
   readonly cloth:PaperCloth;
   readonly renderer:PaperClothRenderer;
-  private frame=0;
-  private previous=0;
-  private lastDraw=0;
+  private previous=performance.now();
   private releasedAt=performance.now();
   private dead=false;
   private peelTimer:ReturnType<typeof setTimeout>|null=null;
   constructor(readonly paper:HTMLElement,texture:PaperTexture){
     this.cloth=new PaperCloth(paper.offsetWidth,paper.offsetHeight,16,clamp(Math.ceil(paper.offsetHeight/19),18,36));
     this.renderer=new PaperClothRenderer(paper,this.cloth,texture,()=>this.destroy());
-    simulations.set(paper,this);live.add(this);this.renderer.draw();this.wake();
+    simulations.set(paper,this);live.add(this);this.renderer.draw();this.previous=performance.now();
+    if(frame===null)frame=requestAnimationFrame(paintWall);
   }
-  hold(contact:ClothContact){if(this.peelTimer){clearTimeout(this.peelTimer);this.peelTimer=null;}this.cloth.hold(contact);this.wake();}
+  hold(contact:ClothContact){if(this.peelTimer){clearTimeout(this.peelTimer);this.peelTimer=null;}this.cloth.hold(contact);}
   peel(){this.hold({u:.89,v:.94,x:this.cloth.width*.89+18,y:this.cloth.height*.55,z:Math.min(190,this.cloth.height*.42)});this.peelTimer=setTimeout(()=>{this.peelTimer=null;this.release();},950);}
-  gust(vx:number,vy:number){this.cloth.gust(-vx*.2,.12+Math.abs(vx)*.12+Math.abs(vy)*.08);this.releasedAt=performance.now();this.wake();}
-  release(){if(this.peelTimer){clearTimeout(this.peelTimer);this.peelTimer=null;}this.cloth.release();this.releasedAt=performance.now();this.wake();}
-  private wake(){if(!this.frame&&!this.dead){this.previous=performance.now();this.frame=requestAnimationFrame(this.tick);}}
-  private tick=(time:number)=>{
-    this.frame=0;if(this.dead||!this.paper.isConnected||reduced()){this.destroy();return;}
-    const dt=Math.min(1/30,(time-this.previous)/1000);this.previous=time;
-    this.cloth.step(dt);
+  gust(vx:number,vy:number){this.cloth.gust(-vx*.2,.12+Math.abs(vx)*.12+Math.abs(vy)*.08);this.releasedAt=performance.now();}
+  release(){if(this.peelTimer){clearTimeout(this.peelTimer);this.peelTimer=null;}this.cloth.release();this.releasedAt=performance.now();}
+  tick(time:number){
+    if(time<=this.previous)return;
+    const dt=(time-this.previous)/1000;this.previous=time;
+    if(!this.cloth.step(dt))return;
     if(!this.cloth.grab&&this.cloth.settled&&time-this.releasedAt>600){this.destroy();return;}
-    // Keep the solver and hit testing live for every sheet. Only thin out
-    // redraws of released sheets when several are coasting together.
-    if(live.size<=2||this.cloth.grab||time-this.releasedAt<250||time-this.lastDraw>=1000/30-1){
-      this.renderer.draw();this.lastDraw=time;
-    }
-    this.frame=requestAnimationFrame(this.tick);
-  };
-  destroy(){if(this.dead)return;this.dead=true;if(this.peelTimer)clearTimeout(this.peelTimer);cancelAnimationFrame(this.frame);this.frame=0;this.renderer.destroy();simulations.delete(this.paper);live.delete(this);}
+    this.renderer.draw();
+  }
+  destroy(){if(this.dead)return;this.dead=true;if(this.peelTimer)clearTimeout(this.peelTimer);this.renderer.destroy();simulations.delete(this.paper);live.delete(this);
+    if(!live.size&&frame!==null){cancelAnimationFrame(frame);frame=null;}}
 }
 async function simulation(paper:HTMLElement,valid:()=>boolean=()=>true){
   if(reduced()||!paper.isConnected)return null;

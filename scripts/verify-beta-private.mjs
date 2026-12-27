@@ -1,5 +1,6 @@
 import {join as localPath} from "node:path";
 import assert from "node:assert/strict";
+import {request as httpRequest} from "node:http";
 import {randomBytes,randomUUID} from "node:crypto";
 import {once} from "node:events";
 import {readFileSync} from "node:fs";
@@ -31,7 +32,7 @@ try{
   await pool.query('INSERT INTO account (id,"accountId","providerId","userId",password,"createdAt","updatedAt") VALUES ($1,$2,\'credential\',$2,$3,now(),now())',[randomUUID(),ownerId,hash]);
   await pool.query("UPDATE beta_control SET owner_id=$1,paused=true",[ownerId]);
   const {server:s}=await createAccountApplication({runtime,pool,secret,mail,beta:{install:installBetaCapacity,capacity:betaCapacity,admin:(p,a,s,c)=>betaAdmin(p,a,s,c,true),feedback:betaFeedback}});server=s;server.listen(5191,"127.0.0.1");await once(server,"listening");
-  const request=async(path,method="GET",body,cookie="",accountId="")=>{const response=await fetch("http://127.0.0.1:5191"+path,{method,redirect:"manual",headers:{Host:"beta.zhishangwall.cn",Origin:origin,Cookie:cookie,"X-Paper-Account-Id":accountId,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});return {status:response.status,data:await response.json().catch(()=>null),cookies:response.headers.getSetCookie()};};
+  const request=(path,method="GET",body,cookie="",accountId="")=>new Promise((done,reject)=>{const payload=body?JSON.stringify(body):undefined;const req=httpRequest({host:"127.0.0.1",port:5191,path,method,headers:{Host:"beta.zhishangwall.cn",Origin:origin,Cookie:cookie,"X-Paper-Account-Id":accountId,"Content-Type":"application/json",...(payload?{"Content-Length":Buffer.byteLength(payload)}:{})}},res=>{let text="";res.on("data",c=>text+=c);res.on("end",()=>{let data;try{data=JSON.parse(text)}catch{data=null}done({status:res.statusCode,data,cookies:res.headers["set-cookie"]||[]});});});req.on("error",reject);req.end(payload);});
   const info=await request("/api/runtime");assert.equal(info.status,200);assert.equal(info.data.stage,"beta-private");assert.equal(info.data.beta.privateOnly,true);assert.equal(info.data.beta.paused,true);
   assert.equal((await request("/api/auth/sign-up/email","POST",{email:"no@example.invalid",name:"no",password:fixture.password})).status,404);
   assert.equal((await request("/api/auth/request-password-reset","POST",{email:fixture.email})).status,404);

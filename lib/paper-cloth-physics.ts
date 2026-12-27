@@ -18,6 +18,7 @@ export class PaperCloth{
   private target:ClothContact|null=null;
   private weights:{index:number;weight:number}[]=[];
   private before:Float64Array;
+  private readonly diagonals:{a:ClothNode;b:ClothNode;rx:number;ry:number;rz:number;min:number}[]=[];
   private windX=0;
   private windZ=0;
   private patch:{index:number;influence:number}[]=[];
@@ -42,6 +43,16 @@ export class PaperCloth{
       if(y+2<=rows)add(a,this.index(x,y+2),.13);
     }
     this.triangles=new Uint16Array(tris);
+    // Cache rest geometry in solver order. Avoid rediscovering neighbours
+    // and recomputing rest vectors nine times per 120 Hz physics step.
+    for(let y=0;y<=rows;y++)for(let x=0;x<=columns;x++){
+      const a=this.nodes[this.index(x,y)];
+      for(const [dx,dy] of [[1,0],[0,1],[-1,1],[1,1]]){
+        if(x+dx<0||x+dx>columns||y+dy>rows)continue;
+        const b=this.nodes[this.index(x+dx,y+dy)],rx=b.rx-a.rx,ry=b.ry-a.ry;
+        this.diagonals.push({a,b,rx,ry,rz:ry*1.15,min:.28*(rx*rx+ry*ry)});
+      }
+    }
   }
   index(x:number,y:number){return y*(this.columns+1)+x;}
   hold(value:ClothContact){
@@ -83,20 +94,13 @@ export class PaperCloth{
   }
   private untwist(){
     // Test the sheet from an oblique angle so a curl can turn beyond vertical.
-    const stride=this.columns+1;
-    for(let i=0;i<this.nodes.length;i++){
-      const a=this.nodes[i];
-      for(let d=0;d<4;d++){
-        if(d!==1&&(d===2?i%stride===0:i%stride===this.columns))continue;
-        const j=d===0?i+1:i+stride+(d===1?0:d===2?-1:1);
-        if(j>=this.nodes.length)continue;
-        const b=this.nodes[j],rx=b.rx-a.rx,ry=b.ry-a.ry,rz=ry*1.15;
-        const gap=.28*(rx*rx+ry*ry)-(b.x-a.x)*rx-(b.y-a.y)*ry-(b.z-a.z)*rz;
+    for(const edge of this.diagonals){
+        const {a,b,rx,ry,rz,min}=edge;
+        const gap=min-(b.x-a.x)*rx-(b.y-a.y)*ry-(b.z-a.z)*rz;
         if(gap<=0)continue;
         const k=.85*gap/((a.fixed?1:2)*(rx*rx+ry*ry+rz*rz));
         if(!a.fixed){a.x-=rx*k;a.y-=ry*k;a.z-=rz*k}
         b.x+=rx*k;b.y+=ry*k;b.z+=rz*k;
-      }
     }
   }
   // A weak second difference keeps the sheet smooth. Increase resistance
@@ -121,7 +125,9 @@ export class PaperCloth{
   private elapsed=0;
   step(dt:number){
     this.elapsed+=Math.min(1/30,Math.max(0,dt));
-    while(this.elapsed+1e-10>=1/120){this.elapsed-=1/120;this.integrate();}
+    if(this.elapsed+1e-10<1/120)return false;
+    do{this.elapsed-=1/120;this.integrate();}while(this.elapsed+1e-10>=1/120);
+    return true;
   }
   private integrate(){
     const f=.5,damping=Math.pow(this.grab ? .95 : .976,f);

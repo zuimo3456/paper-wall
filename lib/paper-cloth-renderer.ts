@@ -61,7 +61,11 @@ export class PaperClothRenderer{
   private readonly shadow:SVGSVGElement;
   private readonly shadowPath:SVGPathElement;
   private readonly tape:{x:number;y:number;width:number;height:number;angle:number};
-  private readonly padding=220;
+  private padding=52;
+  private readonly outline:number[]=[];
+  private readonly scale:number;
+  private readonly attributes=new Map<string,number>();
+  private readonly uniforms=new Map<string,WebGLUniformLocation|null>();
   private readonly resolution:{width:number;height:number};
   private readonly onLost:(event:Event)=>void;
   constructor(private readonly paper:HTMLElement,private readonly cloth:PaperCloth,texture:PaperTexture,onLost:()=>void){
@@ -69,14 +73,12 @@ export class PaperClothRenderer{
     this.shadow=document.createElementNS("http://www.w3.org/2000/svg","svg");this.shadow.classList.add("paper-flex-shadow");this.shadow.setAttribute("width",String(cloth.width));this.shadow.setAttribute("height",String(cloth.height));
     this.shadowPath=document.createElementNS("http://www.w3.org/2000/svg","path");this.shadowPath.setAttribute("fill","#303326");this.shadow.appendChild(this.shadowPath);this.layer.appendChild(this.shadow);
     this.canvas=document.createElement("canvas");this.canvas.className="paper-cloth-canvas";this.canvas.dataset.renderer="point-mesh";
-    this.resolution={width:cloth.width+this.padding*2,height:cloth.height+this.padding*2};
-    const scale=Math.min(1,paper.getBoundingClientRect().width/cloth.width);
-    const ratio=Math.min(Math.max(.8,Math.max(2,window.devicePixelRatio||1)*scale),3,4000/this.resolution.height,Math.sqrt(4000000/(this.resolution.width*this.resolution.height)));
-    this.canvas.width=Math.ceil(this.resolution.width*ratio);this.canvas.height=Math.ceil(this.resolution.height*ratio);
-    Object.assign(this.canvas.style,{position:"absolute",left:`${-this.padding}px`,top:`${-this.padding}px`,width:`${this.resolution.width}px`,height:`${this.resolution.height}px`,pointerEvents:"none"});
+    this.scale=Math.min(1,paper.getBoundingClientRect().width/cloth.width);
+    this.resolution={width:0,height:0};
+    this.resize();
     const back=(getComputedStyle(paper).getPropertyValue("--paper").match(/[\da-f]{2}/gi)||[]).map(value=>parseInt(value,16)/255);
     this.back=new Float32Array(back.length===3?back:[.976,.969,.929]);
-    const shared=directCount>=3;
+    const shared=directCount>=6;
     this.output=shared?this.canvas.getContext("2d"):null;
     if(shared&&!this.output)throw new Error("Paper output unavailable");
     this.surface=shared?(scratch??=document.createElement("canvas")):this.canvas;
@@ -93,18 +95,53 @@ export class PaperClothRenderer{
     if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error("Paper renderer failed");
     const buffer=()=>gl.createBuffer()!;
     this.positionBuffer=buffer();this.normalBuffer=buffer();this.uvBuffer=buffer();this.indexBuffer=buffer();
-    this.positions=new Float32Array(cloth.nodes.length*3);this.normals=new Float32Array(cloth.nodes.length*3);this.uv=new Float32Array(cloth.nodes.length*2);
-    for(let i=0;i<cloth.nodes.length;i++){this.uv[i*2]=cloth.nodes[i].rx/cloth.width;this.uv[i*2+1]=cloth.nodes[i].ry/cloth.height;}
+    // Append the taped edge to the mesh. UVs, indices and tape geometry
+    // never change, even when drawing through the shared overflow surface.
+    const n=cloth.nodes.length;
+    this.positions=new Float32Array((n+4)*3);this.normals=new Float32Array((n+4)*3);this.uv=new Float32Array((n+4)*2);
+    for(let i=0;i<n;i++){this.uv[i*2]=cloth.nodes[i].rx/cloth.width;this.uv[i*2+1]=cloth.nodes[i].ry/cloth.height;}
+    this.uv.set([0,0,1,0,0,1,1,1],n*2);
+    const indices=new Uint16Array(cloth.triangles.length+6);
+    indices.set(cloth.triangles);indices.set([n,n+1,n+2,n+1,n+3,n+2],cloth.triangles.length);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.uvBuffer);gl.bufferData(gl.ARRAY_BUFFER,this.uv,gl.STATIC_DRAW);
+    for(const b of [this.positionBuffer,this.normalBuffer]){
+      gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,this.positions.byteLength,gl.DYNAMIC_DRAW);
+    }
+    for(const key of ["a_position","a_normal","a_uv"])this.attributes.set(key,gl.getAttribLocation(this.program,key));
+    for(const key of ["u_resolution","u_origin","u_padding","u_back","u_tape"])this.uniforms.set(key,gl.getUniformLocation(this.program,key));
+    for(let x=0;x<=cloth.columns;x++)this.outline.push(cloth.index(x,0));
+    for(let y=1;y<=cloth.rows;y++)this.outline.push(cloth.index(cloth.columns,y));
+    for(let x=cloth.columns-1;x>=0;x--)this.outline.push(cloth.index(x,cloth.rows));
+    for(let y=cloth.rows-1;y>0;y--)this.outline.push(cloth.index(0,y));
     const upload=(canvas:HTMLCanvasElement)=>{const texture=gl.createTexture()!;gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas);return texture;};
     this.paperTexture=upload(texture.paper);this.tapeTexture=upload(texture.tape||tapeImage());
     const tape=paper.querySelector<HTMLElement>(":scope > .tape"),matrix=tape?new DOMMatrix(getComputedStyle(tape).transform):new DOMMatrix();
     this.tape={x:tape?.offsetLeft??cloth.width/2-43,y:tape?.offsetTop??-12,width:tape?.offsetWidth??86,height:tape?.offsetHeight??28,angle:Math.atan2(matrix.b,matrix.a)};
+    const c=Math.cos(this.tape.angle),s=Math.sin(this.tape.angle);
+    for(let i=0;i<4;i++){
+      const px=((i%2)-.5)*this.tape.width,py=((i>>1)-.5)*this.tape.height;
+      this.positions.set([this.tape.x+this.tape.width/2+px*c-py*s,this.tape.y+this.tape.height/2+px*s+py*c,0],(n+i)*3);
+      this.normals[(n+i)*3+2]=1;
+    }
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.frontFace(gl.CW);
     if(this.output)scratchUsers++;else directCount++;
     this.onLost=event=>{event.preventDefault();onLost();};this.surface.addEventListener("webglcontextlost",this.onLost);
     this.layer.appendChild(this.canvas);paper.appendChild(this.layer);paper.dataset.flexing="true";paper.classList.add("is-flexing");
   }
-  private attribute(name:string,buffer:WebGLBuffer,data:Float32Array,size:number){const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);const location=gl.getAttribLocation(this.program,name);gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);}
+  private resize(){
+    const {canvas,cloth,padding,resolution}=this;
+    resolution.width=cloth.width+padding*2;resolution.height=cloth.height+padding*2;
+    const ratio=Math.min(Math.max(.8,Math.max(2,window.devicePixelRatio||1)*this.scale),3,4000/resolution.height,Math.sqrt(4000000/(resolution.width*resolution.height)));
+    canvas.width=Math.ceil(resolution.width*ratio);canvas.height=Math.ceil(resolution.height*ratio);
+    Object.assign(canvas.style,{position:"absolute",left:`${-padding}px`,top:`${-padding}px`,width:`${resolution.width}px`,height:`${resolution.height}px`,pointerEvents:"none"});
+  }
+  private attribute(name:string,buffer:WebGLBuffer,data:Float32Array|null,size:number){
+    const gl=this.gl,location=this.attributes.get(name)!;
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    if(data)gl.bufferSubData(gl.ARRAY_BUFFER,0,data);
+    gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);
+  }
   pick(x:number,y:number){
     const {cloth}=this,ox=cloth.width/2,oy=cloth.height*.25;
     const projected=cloth.nodes.map(p=>{const w=1-p.z/1000;return {x:ox+(p.x-ox)/w,y:oy+(p.y-oy)/w,w};});
@@ -121,33 +158,53 @@ export class PaperClothRenderer{
     return best;
   }
   draw(){
-    const {gl,cloth}=this;this.normals.fill(0);let totalZ=0,maxZ=0;
-    for(let i=0;i<cloth.nodes.length;i++){const p=cloth.nodes[i];this.positions.set([p.x,p.y,p.z],i*3);totalZ+=p.z;maxZ=Math.max(maxZ,p.z);}
+    const {gl,cloth,positions,normals}=this;normals.fill(0,0,cloth.nodes.length*3);
+    let totalZ=0,maxZ=0,margin=0;
+    const ox=cloth.width/2,oy=cloth.height/4;
+    for(let i=0;i<cloth.nodes.length;i++){
+      const p=cloth.nodes[i],j=i*3;
+      positions[j]=p.x;positions[j+1]=p.y;positions[j+2]=p.z;
+      totalZ+=p.z;maxZ=Math.max(maxZ,p.z);
+      if(this.padding<220){
+        const w=1-p.z/1000,x=ox+(p.x-ox)/w,y=oy+(p.y-oy)/w;
+        margin=Math.max(margin,-x,x-cloth.width,-y,y-cloth.height);
+      }
+    }
+    // Most motions stay close to the paper. Grow only when needed, never
+    // shrink mid-flight, and keep the original 220px reach for deep folds.
+    if(margin+3>this.padding){
+      this.padding=margin<108?112:220;this.resize();
+      if(this.output){
+        if(this.surface.width<this.canvas.width)this.surface.width=this.canvas.width;
+        if(this.surface.height<this.canvas.height)this.surface.height=this.canvas.height;
+      }
+    }
     for(let i=0;i<cloth.triangles.length;i+=3){
       const ai=cloth.triangles[i]*3,bi=cloth.triangles[i+1]*3,ci=cloth.triangles[i+2]*3;
       const ax=this.positions[bi]-this.positions[ai],ay=this.positions[bi+1]-this.positions[ai+1],az=this.positions[bi+2]-this.positions[ai+2],bx=this.positions[ci]-this.positions[ai],by=this.positions[ci+1]-this.positions[ai+1],bz=this.positions[ci+2]-this.positions[ai+2];
       const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
-      for(const j of [ai,bi,ci]){this.normals[j]+=nx;this.normals[j+1]+=ny;this.normals[j+2]+=nz;}
+      normals[ai]+=nx;normals[ai+1]+=ny;normals[ai+2]+=nz;
+      normals[bi]+=nx;normals[bi+1]+=ny;normals[bi+2]+=nz;
+      normals[ci]+=nx;normals[ci+1]+=ny;normals[ci+2]+=nz;
     }
     gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);
-    gl.uniform2f(gl.getUniformLocation(this.program,"u_resolution"),this.resolution.width,this.resolution.height);gl.uniform2f(gl.getUniformLocation(this.program,"u_origin"),cloth.width/2,cloth.height*.25);gl.uniform1f(gl.getUniformLocation(this.program,"u_padding"),this.padding);
-    gl.uniform3fv(gl.getUniformLocation(this.program,"u_back"),this.back);
-    this.attribute("a_position",this.positionBuffer,this.positions,3);this.attribute("a_normal",this.normalBuffer,this.normals,3);this.attribute("a_uv",this.uvBuffer,this.uv,2);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,cloth.triangles,gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.paperTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),0);gl.drawElements(gl.TRIANGLES,cloth.triangles.length,gl.UNSIGNED_SHORT,0);
-    // Only the part above the top edge stays on the wall. The lower half
-    // already follows the mesh. A turned corner can cover either part.
-    const tapePositions=new Float32Array(12),tapeNormals=new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1]);
-    for(const [i,x,y] of [[0,0,0],[1,1,0],[2,0,1],[3,1,1]]){const px=(x-.5)*this.tape.width,py=(y-.5)*this.tape.height,c=Math.cos(this.tape.angle),s=Math.sin(this.tape.angle);tapePositions.set([this.tape.x+this.tape.width/2+px*c-py*s,this.tape.y+this.tape.height/2+px*s+py*c,0],i*3);}
-    this.attribute("a_position",this.positionBuffer,tapePositions,3);this.attribute("a_normal",this.normalBuffer,tapeNormals,3);this.attribute("a_uv",this.uvBuffer,new Float32Array([0,0,1,0,0,1,1,1]),2);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,1,3,2]),gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.tapeTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),1);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0);
+    gl.uniform2f(this.uniforms.get("u_resolution")!,this.resolution.width,this.resolution.height);
+    gl.uniform2f(this.uniforms.get("u_origin")!,ox,oy);gl.uniform1f(this.uniforms.get("u_padding")!,this.padding);
+    gl.uniform3fv(this.uniforms.get("u_back")!,this.back);
+    this.attribute("a_position",this.positionBuffer,positions,3);this.attribute("a_normal",this.normalBuffer,normals,3);this.attribute("a_uv",this.uvBuffer,null,2);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);
+    const tape=this.uniforms.get("u_tape")!;
+    gl.bindTexture(gl.TEXTURE_2D,this.paperTexture);gl.uniform1i(tape,0);gl.drawElements(gl.TRIANGLES,cloth.triangles.length,gl.UNSIGNED_SHORT,0);
+    gl.bindTexture(gl.TEXTURE_2D,this.tapeTexture);gl.uniform1i(tape,1);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,cloth.triangles.byteLength);
     if(this.output){
       const {width,height}=this.canvas;
       // WebGL viewport coordinates start at the lower left.
       this.output.drawImage(this.surface,0,this.surface.height-height,width,height,0,0,width,height);
     }
-    const outline:number[]=[];for(let x=0;x<=cloth.columns;x++)outline.push(cloth.index(x,0));for(let y=1;y<=cloth.rows;y++)outline.push(cloth.index(cloth.columns,y));for(let x=cloth.columns-1;x>=0;x--)outline.push(cloth.index(x,cloth.rows));for(let y=cloth.rows-1;y>0;y--)outline.push(cloth.index(0,y));
-    const path=outline.map(i=>{const p=cloth.nodes[i];return `${(p.x-p.z*.46).toFixed(1)},${(p.y+p.z*.25).toFixed(1)}`;});this.shadowPath.setAttribute("d",`M${path.join(" L")} Z`);this.shadow.style.filter=`blur(${(3+totalZ/cloth.nodes.length*.05).toFixed(1)}px)`;
-    this.paper.dataset.flexDepth=String(Math.round(maxZ));this.paper.dataset.flexMesh=`${cloth.columns}x${cloth.rows}`;
+    const path=this.outline.map(i=>{const p=cloth.nodes[i];return `${(p.x-p.z*.46).toFixed(1)},${(p.y+p.z*.25).toFixed(1)}`;});this.shadowPath.setAttribute("d",`M${path.join(" L")} Z`);this.shadow.style.filter=`blur(${(3+totalZ/cloth.nodes.length*.05).toFixed(1)}px)`;
+    const depth=String(Math.round(maxZ));
+    if(this.paper.dataset.flexDepth!==depth)this.paper.dataset.flexDepth=depth;
+    if(!this.paper.dataset.flexMesh)this.paper.dataset.flexMesh=`${cloth.columns}x${cloth.rows}`;
   }
   destroy(){
     const gl=this.gl;

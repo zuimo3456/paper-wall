@@ -1,4 +1,4 @@
-// Local-only 0.2.0 Beta candidates. The separate source snapshots, package ID
+// Isolated local and private cloud Beta candidates. The separate source snapshots, package ID
 // and Cargo target leave the existing personal and preview installations intact.
 import {spawn,spawnSync} from "node:child_process";
 import {existsSync,mkdirSync,readdirSync,copyFileSync,readFileSync,writeFileSync,symlinkSync} from "node:fs";
@@ -30,7 +30,7 @@ async function build(kind){
   const manifest={createdAt:new Date().toISOString(),snapshot,sourceCommit:git.stdout?.trim(),channel,applicationId:cloud?"cn.zhishangwall.paper.beta.cloud":"cn.zhishangwall.paper.beta",apiOrigin:cloud?"https://beta.zhishangwall.cn":"http://127.0.0.1:5190",containsUserData:false,hashes};
   writeFileSync(resolve(snapshot,"source-manifest.json"),JSON.stringify(manifest,null,2)+"\n");
   console.log(`${kind} private Beta source snapshot: ${snapshot}; ${Object.keys(hashes).length} files.`);
-  async function run(script,args){const code=await new Promise((done,reject)=>{const child=spawn(process.execPath,[resolve(snapshot,"scripts",script),...args],{cwd:snapshot,stdio:"inherit",windowsHide:true});child.on("error",reject);child.on("exit",done);});if(code!==0)throw Error(`${kind} ${script}: exit ${code}; retained ${snapshot}`);}
+  async function run(script,args){const code=await new Promise((done,reject)=>{const child=spawn(process.execPath,[resolve(snapshot,"scripts",script),...args],{cwd:snapshot,stdio:"inherit",windowsHide:true,env:{...process.env,VITE_PAPER_BETA_VERSION:JSON.parse(readFileSync(resolve(snapshot,"src-tauri","tauri."+channel+".conf.json"),"utf8")).version}});child.on("error",reject);child.on("exit",done);});if(code!==0)throw Error(`${kind} ${script}: exit ${code}; retained ${snapshot}`);}
   if(kind==="android")await run("native-android.mjs",["init","--ci","--skip-targets-install",flag]);
   await run("build-native-client.mjs",[flag,...(kind==="android"?["--android"]:[])]);
   const from=resolve(snapshot,"outputs/clients",`${kind}-${channel}`),dest=resolve(root,"outputs/clients",`${kind}-${channel}`);

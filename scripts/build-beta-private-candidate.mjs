@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync,mkdirSync,cpSync,readdirSync,lstatSync,existsSync} from "node:fs";
+import {readFileSync,writeFileSync,mkdirSync,copyFileSync,readdirSync,lstatSync,existsSync} from "node:fs";
 import {resolve,relative,dirname} from "node:path";
 import {createHash} from "node:crypto";
 import {spawnSync} from "node:child_process";
@@ -8,7 +8,8 @@ const run=(cmd,args,opts={})=>{const r=spawnSync(cmd,args,{cwd:root,encoding:"ut
 run(process.execPath,["node_modules/vite/bin/vite.js","build","--config","vite.accounts.config.ts","--outDir",resolve(base,"public-build")]);
 const allowed=["accounts-server/application.ts","accounts-server/auth-options.ts","accounts-server/runtime-config.ts","accounts-server/beta-private-server.ts","accounts-server/beta-admin.ts","accounts-server/beta-capacity.ts","accounts-server/beta-feedback.ts","accounts-server/provision-beta-owner.ts","lib/wall-model.ts","deploy/beta-owner-envelope.mjs","deploy/create-beta-runtime.sh","deploy/paper-wall-beta.service"];
 for(const name of allowed){const target=resolve(candidate,name);mkdirSync(dirname(target),{recursive:true});writeFileSync(target,readFileSync(resolve(root,name),"utf8").replace(/^\uFEFF/,"").replaceAll("\r\n","\n"));}
-cpSync(resolve(base,"public-build"),resolve(candidate,"public"),{recursive:true});
+function copyPublic(src,dst){mkdirSync(dst,{recursive:true});for(const ent of readdirSync(src,{withFileTypes:true})){const a=resolve(src,ent.name),b=resolve(dst,ent.name);if(ent.isDirectory())copyPublic(a,b);else if(ent.isFile())copyFileSync(a,b);else throw Error("Unexpected public asset");}}
+copyPublic(resolve(base,"public-build"),resolve(candidate,"public"));
 const rootLock=JSON.parse(readFileSync("package-lock.json","utf8"));const dependencies=Object.fromEntries(["better-auth","pg","zod"].map(name=>[name,rootLock.packages["node_modules/"+name]?.version]));if(Object.values(dependencies).some(v=>!/^\d+\.\d+\.\d+$/.test(v)))throw Error("Exact runtime dependency versions required.");
 const pkg={name:"paperwall-private-beta",version:"0.2.0",private:true,type:"module",engines:{node:">=24.0.0"},dependencies};
 writeFileSync(resolve(candidate,"package.json"),JSON.stringify(pkg,null,2)+"\n");const lock=structuredClone(rootLock);lock.name=pkg.name;lock.version=pkg.version;lock.packages[""]={name:pkg.name,version:pkg.version,dependencies,engines:pkg.engines};writeFileSync(resolve(candidate,"package-lock.json"),JSON.stringify(lock,null,2)+"\n");

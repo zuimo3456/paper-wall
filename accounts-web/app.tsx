@@ -9,6 +9,7 @@ import {ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, UserRound} fro
 import {AdminEntry,AdminPage} from "./beta-admin";
 import {FeedbackInbox} from "./beta-feedback";
 import AccountAtmosphere from "./account-atmosphere";
+const betaVersion=import.meta.env.VITE_PAPER_BETA_VERSION||"0.2.0";
 type User={id:string;name:string;email:string;emailVerified:boolean};
 type AuthResponse={user?:User;code?:string;[key:string]:unknown}|null;
 
@@ -52,7 +53,7 @@ export default function AccountsApp(){
   useEffect(()=>{
     if(!runtime?.beta)return;
     const oldTitle=document.title;
-    document.title=runtime.beta.privateOnly?"paperwall · 0.2.0 Beta 本人云内测":"paperwall · 0.2.0 Beta 本地内测";
+    document.title=`paperwall · ${betaVersion} Beta ${runtime.beta.privateOnly?"本人云内测":"本地内测"}`;
     return()=>{document.title=oldTitle;};
   },[runtime?.beta]);
   const [fullOnVerify]=useState(()=>new URLSearchParams(window.location.search).get("error")==="BETA_FULL");
@@ -217,7 +218,7 @@ function Login({beta,inviteOnly,onSignedIn,connectionError,notice,retry,emailMod
   return <AccountFrame icpNumber={icpNumber}>
     <section className="account-card" data-beta={seats?"local":undefined} aria-labelledby="account-title">
       {seats&&<div className="beta-access">
-        <strong>0.2.0 <span>Beta</span></strong>
+        <strong>{betaVersion} <span>Beta</span></strong>
         <span role="status">{seats.privateOnly?"本人私有内测":paused?"注册暂停":full?"内测已满":<>剩余 <b>{seats.remaining}</b> / {seats.limit} 个名额</>}</span>
         {full&&!seats.privateOnly&&<button type="button" onClick={()=>void refreshSeats()}>刷新名额</button>}
       </div>}
