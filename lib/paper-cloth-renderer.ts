@@ -33,10 +33,21 @@ function tapeImage(){
   ctx.save();ctx.clip();ctx.strokeStyle="rgba(250,248,223,.07)";ctx.lineWidth=1;for(let x=0;x<200;x+=5){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+3,64);ctx.stroke();}ctx.restore();return canvas;
 }
 
+// Browsers evict older WebGL contexts when too many canvases are active.
+// Bound the number of contexts, not the number of swinging papers. Extra
+// sheets keep their own mesh, textures and DOM stacking order, and copy
+// their viewport from one shared scratch canvas after each draw.
+let directCount=0;
+let scratch:HTMLCanvasElement|undefined;
+let scratchUsers=0;
+
 export class PaperClothRenderer{
   readonly layer:HTMLDivElement;
   readonly canvas:HTMLCanvasElement;
   private readonly gl:WebGLRenderingContext;
+  private readonly surface:HTMLCanvasElement;
+  private readonly output:CanvasRenderingContext2D|null;
+  private readonly back:Float32Array;
   private readonly program:WebGLProgram;
   private readonly positions:Float32Array;
   private readonly normals:Float32Array;
@@ -59,10 +70,22 @@ export class PaperClothRenderer{
     this.shadowPath=document.createElementNS("http://www.w3.org/2000/svg","path");this.shadowPath.setAttribute("fill","#303326");this.shadow.appendChild(this.shadowPath);this.layer.appendChild(this.shadow);
     this.canvas=document.createElement("canvas");this.canvas.className="paper-cloth-canvas";this.canvas.dataset.renderer="point-mesh";
     this.resolution={width:cloth.width+this.padding*2,height:cloth.height+this.padding*2};
-    const ratio=Math.min(Math.max(2,window.devicePixelRatio||1),3,4000/this.resolution.height,Math.sqrt(4000000/(this.resolution.width*this.resolution.height)));
+    const scale=Math.min(1,paper.getBoundingClientRect().width/cloth.width);
+    const ratio=Math.min(Math.max(.8,Math.max(2,window.devicePixelRatio||1)*scale),3,4000/this.resolution.height,Math.sqrt(4000000/(this.resolution.width*this.resolution.height)));
     this.canvas.width=Math.ceil(this.resolution.width*ratio);this.canvas.height=Math.ceil(this.resolution.height*ratio);
     Object.assign(this.canvas.style,{position:"absolute",left:`${-this.padding}px`,top:`${-this.padding}px`,width:`${this.resolution.width}px`,height:`${this.resolution.height}px`,pointerEvents:"none"});
-    const gl=this.canvas.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true});
+    const back=(getComputedStyle(paper).getPropertyValue("--paper").match(/[\da-f]{2}/gi)||[]).map(value=>parseInt(value,16)/255);
+    this.back=new Float32Array(back.length===3?back:[.976,.969,.929]);
+    const shared=directCount>=3;
+    this.output=shared?this.canvas.getContext("2d"):null;
+    if(shared&&!this.output)throw new Error("Paper output unavailable");
+    this.surface=shared?(scratch??=document.createElement("canvas")):this.canvas;
+    if(this.output){
+      this.output.globalCompositeOperation="copy";
+      if(this.surface.width<this.canvas.width)this.surface.width=this.canvas.width;
+      if(this.surface.height<this.canvas.height)this.surface.height=this.canvas.height;
+    }
+    const gl=this.surface.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false});
     if(!gl)throw new Error("WebGL unavailable");this.gl=gl;
     const compile=(type:number,source:string)=>{const shader=gl.createShader(type)!;gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(shader)||"Paper shader failed");return shader;};
     const vertex=compile(gl.VERTEX_SHADER,vertexSource),fragment=compile(gl.FRAGMENT_SHADER,fragmentSource);
@@ -77,7 +100,8 @@ export class PaperClothRenderer{
     const tape=paper.querySelector<HTMLElement>(":scope > .tape"),matrix=tape?new DOMMatrix(getComputedStyle(tape).transform):new DOMMatrix();
     this.tape={x:tape?.offsetLeft??cloth.width/2-43,y:tape?.offsetTop??-12,width:tape?.offsetWidth??86,height:tape?.offsetHeight??28,angle:Math.atan2(matrix.b,matrix.a)};
     gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.frontFace(gl.CW);
-    this.onLost=event=>{event.preventDefault();onLost();};this.canvas.addEventListener("webglcontextlost",this.onLost);
+    if(this.output)scratchUsers++;else directCount++;
+    this.onLost=event=>{event.preventDefault();onLost();};this.surface.addEventListener("webglcontextlost",this.onLost);
     this.layer.appendChild(this.canvas);paper.appendChild(this.layer);paper.dataset.flexing="true";paper.classList.add("is-flexing");
   }
   private attribute(name:string,buffer:WebGLBuffer,data:Float32Array,size:number){const gl=this.gl;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);const location=gl.getAttribLocation(this.program,name);gl.enableVertexAttribArray(location);gl.vertexAttribPointer(location,size,gl.FLOAT,false,0,0);}
@@ -107,8 +131,7 @@ export class PaperClothRenderer{
     }
     gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);
     gl.uniform2f(gl.getUniformLocation(this.program,"u_resolution"),this.resolution.width,this.resolution.height);gl.uniform2f(gl.getUniformLocation(this.program,"u_origin"),cloth.width/2,cloth.height*.25);gl.uniform1f(gl.getUniformLocation(this.program,"u_padding"),this.padding);
-    const back=(getComputedStyle(this.paper).getPropertyValue("--paper").match(/[\da-f]{2}/gi)||[]).map(value=>parseInt(value,16)/255);
-    gl.uniform3fv(gl.getUniformLocation(this.program,"u_back"),new Float32Array(back.length===3?back:[.976,.969,.929]));
+    gl.uniform3fv(gl.getUniformLocation(this.program,"u_back"),this.back);
     this.attribute("a_position",this.positionBuffer,this.positions,3);this.attribute("a_normal",this.normalBuffer,this.normals,3);this.attribute("a_uv",this.uvBuffer,this.uv,2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.indexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,cloth.triangles,gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.paperTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),0);gl.drawElements(gl.TRIANGLES,cloth.triangles.length,gl.UNSIGNED_SHORT,0);
     // Only the part above the top edge stays on the wall. The lower half
@@ -117,9 +140,24 @@ export class PaperClothRenderer{
     for(const [i,x,y] of [[0,0,0],[1,1,0],[2,0,1],[3,1,1]]){const px=(x-.5)*this.tape.width,py=(y-.5)*this.tape.height,c=Math.cos(this.tape.angle),s=Math.sin(this.tape.angle);tapePositions.set([this.tape.x+this.tape.width/2+px*c-py*s,this.tape.y+this.tape.height/2+px*s+py*c,0],i*3);}
     this.attribute("a_position",this.positionBuffer,tapePositions,3);this.attribute("a_normal",this.normalBuffer,tapeNormals,3);this.attribute("a_uv",this.uvBuffer,new Float32Array([0,0,1,0,0,1,1,1]),2);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array([0,1,2,1,3,2]),gl.DYNAMIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,this.tapeTexture);gl.uniform1i(gl.getUniformLocation(this.program,"u_tape"),1);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0);
+    if(this.output){
+      const {width,height}=this.canvas;
+      // WebGL viewport coordinates start at the lower left.
+      this.output.drawImage(this.surface,0,this.surface.height-height,width,height,0,0,width,height);
+    }
     const outline:number[]=[];for(let x=0;x<=cloth.columns;x++)outline.push(cloth.index(x,0));for(let y=1;y<=cloth.rows;y++)outline.push(cloth.index(cloth.columns,y));for(let x=cloth.columns-1;x>=0;x--)outline.push(cloth.index(x,cloth.rows));for(let y=cloth.rows-1;y>0;y--)outline.push(cloth.index(0,y));
     const path=outline.map(i=>{const p=cloth.nodes[i];return `${(p.x-p.z*.46).toFixed(1)},${(p.y+p.z*.25).toFixed(1)}`;});this.shadowPath.setAttribute("d",`M${path.join(" L")} Z`);this.shadow.style.filter=`blur(${(3+totalZ/cloth.nodes.length*.05).toFixed(1)}px)`;
     this.paper.dataset.flexDepth=String(Math.round(maxZ));this.paper.dataset.flexMesh=`${cloth.columns}x${cloth.rows}`;
   }
-  destroy(){const gl=this.gl;this.canvas.removeEventListener("webglcontextlost",this.onLost);for(const buffer of [this.positionBuffer,this.normalBuffer,this.uvBuffer,this.indexBuffer])gl.deleteBuffer(buffer);gl.deleteTexture(this.paperTexture);gl.deleteTexture(this.tapeTexture);gl.deleteProgram(this.program);this.layer.remove();this.paper.classList.remove("is-flexing");delete this.paper.dataset.flexing;delete this.paper.dataset.flexDepth;delete this.paper.dataset.flexMesh;}
+  destroy(){
+    const gl=this.gl;
+    this.surface.removeEventListener("webglcontextlost",this.onLost);
+    for(const buffer of [this.positionBuffer,this.normalBuffer,this.uvBuffer,this.indexBuffer])gl.deleteBuffer(buffer);
+    gl.deleteTexture(this.paperTexture);gl.deleteTexture(this.tapeTexture);gl.deleteProgram(this.program);
+    if(this.output){if(--scratchUsers===0)scratch=undefined;}
+    else directCount--;
+    if(!this.output||!scratchUsers)gl.getExtension("WEBGL_lose_context")?.loseContext();
+    this.layer.remove();this.paper.classList.remove("is-flexing");
+    delete this.paper.dataset.flexing;delete this.paper.dataset.flexDepth;delete this.paper.dataset.flexMesh;
+  }
 }

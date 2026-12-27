@@ -1,9 +1,10 @@
-param([switch]$Personal)
+param([switch]$Personal,[switch]$Beta)
 $ErrorActionPreference='Stop'
 $projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$channel=if($Personal){'personal'}else{'preview'}
+if($Personal -and $Beta){throw 'Choose one channel'}
+$channel=if($Beta){'beta'}elseif($Personal){'personal'}else{'preview'}
 $identifier="cn.zhishangwall.paper.$channel"
-$origin=if($Personal){'https://zhishangwall.cn'}else{'http://127.0.0.1:5180'}
+$origin=if($Beta){'http://127.0.0.1:5190'}elseif($Personal){'https://zhishangwall.cn'}else{'http://127.0.0.1:5180'}
 $output=Join-Path $projectRoot "outputs\clients\android-$channel"
 $report=Get-Content -LiteralPath (Join-Path $output 'build-report.json') -Raw | ConvertFrom-Json
 $apk=Join-Path $output "paper-wall-android-$channel.apk"

@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {root,androidEnvironment} from './native-tools.mjs';
 if(process.platform!=='win32'||process.argv[2]!=='--after-verified-symlink-error')throw new Error('This fallback only packages an already compiled Windows Android preview.');
-const personal=process.argv.includes('--personal'),channel=personal?'personal':'preview';
+const personal=process.argv.includes('--personal'),beta=process.argv.includes('--beta'),channel=beta?'beta':personal?'personal':'preview';
 const env=androidEnvironment(channel),project=resolve(root,'src-tauri/gen/android');
 const gradle=readFileSync(resolve(project,'app/build.gradle.kts'),'utf8');
 const identifier=`cn.zhishangwall.paper.${channel}`;

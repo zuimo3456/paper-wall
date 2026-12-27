@@ -1,0 +1,109 @@
+/* Existing data keys, two reversible solid colour pairs. WebGL reads
+   --paper as six hex digits for the reverse side of the sheet. */
+.studio{
+  --klein:#002fa7;--acid:#dbff27;--orange:#ff781e;--lime:#7bed34;
+}
+.studio .linen{
+  --paper:var(--klein);--trim:var(--acid);--print:var(--acid);
+  --body-ink:#ffffff;--muted-ink:#d1defe;--pigment:255,255,255;
+}
+.studio .butter{
+  --paper:var(--acid);--trim:var(--klein);--print:var(--klein);
+  --body-ink:#0f214a;--muted-ink:#324265;--pigment:0,47,167;
+}
+.studio .sage,.studio .rose{
+  --body-ink:#161e14;--print:#13230e;--muted-ink:#34311c;--pigment:19,35,14;
+}
+.studio .sage{--paper:var(--lime);--trim:var(--orange)}
+.studio .rose{--paper:var(--orange);--trim:var(--lime)}
+.studio .recent-paper,.studio .inbox-stock{
+  --paper:#fffefa;--print:var(--klein);--trim:var(--klein);
+  --body-ink:#172438;--muted-ink:#505f75;--pigment:30,54,105;
+}
+.studio .paper{
+  color:var(--body-ink);background:var(--paper);
+  border-radius:1px 1px 2px 1px;
+  box-shadow:0 0 0 .6px #16203a16,1px 2px 3px #2425331f,3px 9px 12px -8px #17283d4a,10px 23px 32px -19px #27345152;
+}
+.studio .paper::before{
+  left:4%;right:6%;height:11px;bottom:0;pointer-events:none;
+  box-shadow:0 5px 8px #29263229;transform:rotate(-1.2deg);
+}
+.studio .tape{
+  height:26px;opacity:1;background:var(--trim);box-shadow:none;
+}
+.studio .tape::after{content:none}
+.studio .paper button.paper-curl{background:none;filter:none;opacity:1}
+.studio .paper button.paper-curl::after{
+  content:"";position:absolute;inset:6px 0 0 6px;background:var(--trim);
+  clip-path:polygon(100% 0,100% 100%,0 100%);
+}
+.studio .paper button.paper-curl:hover::after{inset:1px 0 0 1px}
+.studio .paper-drag-handle{gap:8px;padding-top:21px;padding-bottom:3px}
+.studio .recent-paper .paper-drag-handle{padding-top:25px}
+.studio .paper .eyebrow{font:800 11px var(--display);letter-spacing:.13em;color:var(--print);white-space:nowrap}
+.studio .paper .grip-dots{font-size:17px;color:var(--muted-ink)}
+.studio .read-button{display:grid;place-items:center;width:30px;height:30px;border-radius:6px;flex-shrink:0;margin-left:auto;color:var(--muted-ink);opacity:.83}
+.studio .paper .read-button:hover,.studio .flow-title-row .icon-button:hover{background:rgba(var(--pigment),.09);opacity:1;color:var(--print)}
+.studio .zone-name{flex:1 1 0%;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;border-left:1px solid rgba(var(--pigment),.28);padding-left:10px;color:var(--muted-ink)}
+.studio .recent-paper h1,.studio .flow-title-row h2{font-family:var(--display);letter-spacing:-.018em;font-weight:700;line-height:1.4;color:var(--body-ink)}
+.studio .recent-paper h1{margin:12px 0 5px;font-size:27px}
+.studio .flow-title-row h2{font-size:22px;text-wrap:balance}
+.studio .flow-title-row .icon-button{opacity:.78;color:var(--muted-ink)}
+.studio .flow-note,.studio .todo-content small,.studio .paper-subtitle{color:var(--muted-ink);font-size:12px}
+.studio .todo-content{font-size:14px}
+.studio .todo-row{padding:13px 0;min-height:49px;border-color:rgba(var(--pigment),.13)}
+.studio .pencil-line{background:rgba(var(--pigment),.26);transform:none}
+.studio .pencil-line::after{content:none}
+.studio .recent-paper .quick-add{color:var(--muted-ink);border-color:rgba(var(--pigment),.25)}
+.studio .quick-add input{font-size:14px}
+.studio .quick-add input::placeholder,.studio .quick-add button,.studio .row-edit{color:var(--muted-ink)}
+.studio .quick-add:focus-within,.studio .todo-content:hover{color:var(--print);border-color:var(--print)}
+.studio .flow-progress{font:500 11px var(--display);margin:16px 0 8px;color:var(--muted-ink)}
+.studio .flow-progress strong{font-weight:800;color:var(--print)}
+.studio .progress-track{background:rgba(var(--pigment),.20)}
+.studio .progress-track span{background:var(--trim)}
+.studio :is(.sage,.rose) .progress-track{background:rgba(var(--pigment),.33)}
+.studio .stage-row{color:var(--body-ink)}
+.studio .stage-list .stage-arrow{color:rgba(var(--pigment),.37)}
+.studio .stage-current .stage-row{font-weight:500}
+.studio .paper .check-circle{border-color:rgba(var(--pigment),.63)}
+.studio .stage-current .check-circle{
+  border-color:var(--print);
+  background:transparent;
+  box-shadow:0 0 0 3px rgba(var(--pigment),.07);
+}
+.studio .stage-current .check-circle::after{
+  content:"";position:absolute;inset:4px;border-radius:50%;background:var(--print);
+}
+@media(hover:hover){
+  .studio .stage-current .check-circle:hover::after{display:none}
+  .studio .paper .check-circle:hover{background:rgba(var(--pigment),.11);color:var(--print);border-color:var(--print)}
+}
+.studio .stage-current .current-step{color:var(--print);animation:mark-next .3s ease-out}
+.studio .stage-done .stage-row>span{color:var(--muted-ink);text-decoration:line-through rgba(var(--pigment),.48) 1px;animation:ink-strike .25s ease-out}
+.studio .stage-row .check-circle.checked{color:var(--paper);background:var(--print);border-color:var(--print)}
+.studio .flow-bottom{border-color:rgba(var(--pigment),.16);padding-top:7px;padding-bottom:6px}
+.studio .flow-bottom .paper-number,.studio .flow-bottom .text-button{font-family:var(--display);color:var(--body-ink);font-weight:500}
+.studio .flow-bottom .text-button:hover{color:var(--print);text-decoration:underline}
+.studio .color-swatch,.studio .archive-item-icon{color:var(--print);border-color:rgba(var(--pigment),.22)}
+.studio .paper-color-row{flex-wrap:wrap;gap:10px;border:none;padding:0;margin:15px 0}
+.studio .paper-color-row .field-label{margin:0}
+@media(max-width:430px){
+  .studio .color-options{gap:9px}
+  .studio .color-options .color-swatch{height:40px}
+}
+.studio .paper-color-row .field-label span{display:block;margin:5px 0 0;color:#596680}
+.studio .color-swatch{
+  width:clamp(32px,9.3vw,46px);height:48px;border-radius:4px;
+  position:relative;background:var(--paper);box-shadow:0 2px 3px #25314514;
+}
+.studio .color-swatch::before{
+  content:"";position:absolute;top:-3px;left:22%;right:22%;height:7px;
+  transform:rotate(-4deg);background:var(--trim);box-shadow:0 0 0 .5px #14223a16;
+}
+.studio .color-swatch:hover{box-shadow:0 3px 10px rgba(var(--pigment),.25)}
+.studio .color-swatch:focus-visible{outline:2px solid #3055cc;outline-offset:3px}
+.studio .color-swatch.selected{outline:1.5px solid #14223a}
+.studio .toc-list i:before{background:var(--trim)}
+.studio .paper :focus-visible{outline-color:var(--body-ink)}

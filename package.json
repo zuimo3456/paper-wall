@@ -11,6 +11,8 @@
     "build": "node scripts/run-framework.mjs build",
     "build:portable": "node scripts/build-portable.mjs",
     "dev:accounts": "node scripts/dev-accounts.mjs",
+    "dev:beta": "node scripts/dev-accounts.mjs --beta",
+    "test:beta": "node scripts/verify-beta.mjs",
     "test:accounts": "node scripts/verify-accounts.mjs",
     "test:account-lifecycle": "node scripts/verify-account-lifecycle.mjs",
     "test:offline-wall": "node scripts/verify-offline-wall.mjs",

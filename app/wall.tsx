@@ -42,7 +42,7 @@ const now = () => Date.now();
 const paperTilt=()=>(Math.random()-.5)*2.4;
 function today() {return new Intl.DateTimeFormat("zh-CN",{month:"long",day:"numeric",weekday:"long"}).format(new Date());}
 
-export default function Wall({accountControls,onUnauthorized,dataSource,syncLabel,syncControl,accountId,zonesEnabled=true}:{zonesEnabled?:boolean;accountControls?:ReactNode;onUnauthorized?:()=>void;dataSource?:WallSource;syncLabel?:string;syncControl?:ReactNode;accountId?:string;}={}) {
+export default function Wall({help,accountControls,onUnauthorized,dataSource,syncLabel,syncControl,accountId,zonesEnabled=true}:{help?:(create:()=>void)=>ReactNode;zonesEnabled?:boolean;accountControls?:ReactNode;onUnauthorized?:()=>void;dataSource?:WallSource;syncLabel?:string;syncControl?:ReactNode;accountId?:string;}={}) {
   const unauthorizedRef=useRef(onUnauthorized);
   const [items,setItems]=useState<SavedItem[]>([]);
   const itemsRef=useRef(items);
@@ -731,6 +731,7 @@ export default function Wall({accountControls,onUnauthorized,dataSource,syncLabe
       <span className="brand-divider"/><span className="room-label">我的纸墙</span>
       <div className="topbar-right">
         {syncControl??<span className={`sync-status ${sync}`} aria-live="polite"><span/>{statusText}</span>}
+        {help?.(()=>newPaper())}
         {accountControls}
         <button className="quiet-button archive-button" aria-label={"归档盒 "+archived.length} onClick={()=>setArchiveOpen(true)}><Icon name="archive"/><span>归档盒</span>{archived.length>0?<b>{archived.length}</b>:null}</button>
         <button className="primary add-paper" aria-label="贴一张纸" onClick={()=>newPaper()} disabled={!loaded}><Icon name="plus"/><span>贴一张纸</span></button>

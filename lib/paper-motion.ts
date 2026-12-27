@@ -13,6 +13,7 @@ class FlexiblePaper{
   readonly renderer:PaperClothRenderer;
   private frame=0;
   private previous=0;
+  private lastDraw=0;
   private releasedAt=performance.now();
   private dead=false;
   private peelTimer:ReturnType<typeof setTimeout>|null=null;
@@ -29,8 +30,13 @@ class FlexiblePaper{
   private tick=(time:number)=>{
     this.frame=0;if(this.dead||!this.paper.isConnected||reduced()){this.destroy();return;}
     const dt=Math.min(1/30,(time-this.previous)/1000);this.previous=time;
-    this.cloth.step(dt);this.renderer.draw();
+    this.cloth.step(dt);
     if(!this.cloth.grab&&this.cloth.settled&&time-this.releasedAt>600){this.destroy();return;}
+    // Keep the solver and hit testing live for every sheet. Only thin out
+    // redraws of released sheets when several are coasting together.
+    if(live.size<=2||this.cloth.grab||time-this.releasedAt<250||time-this.lastDraw>=1000/30-1){
+      this.renderer.draw();this.lastDraw=time;
+    }
     this.frame=requestAnimationFrame(this.tick);
   };
   destroy(){if(this.dead)return;this.dead=true;if(this.peelTimer)clearTimeout(this.peelTimer);cancelAnimationFrame(this.frame);this.frame=0;this.renderer.destroy();simulations.delete(this.paper);live.delete(this);}
@@ -42,7 +48,6 @@ async function simulation(paper:HTMLElement,valid:()=>boolean=()=>true){
     const texture=await paperTexture(paper);
     if(!valid()||!paper.isConnected||reduced()||paper.classList.contains("paper-writing"))return null;
     const current=simulations.get(paper);if(current)return current;
-    if(live.size>=2)[...live][0]?.destroy();
     return new FlexiblePaper(paper,texture);
   }catch(error){console.warn("Paper deformation unavailable; keeping the editable paper.",error);return null;}
 }

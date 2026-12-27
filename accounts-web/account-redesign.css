@@ -66,6 +66,20 @@
 .account-page .account-card>*{transform:none}
 @keyframes orbit-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .access-content{animation:orbit-rise .5s var(--ease) both}
+.beta-access{display:flex;align-items:center;gap:13px;color:#c0ceed;font:12px/1.5 Manrope,var(--sans);font-variant-numeric:tabular-nums;margin:0 0 18px}
+.beta-access strong{display:inline-flex;align-items:center;gap:7px;font-weight:650;letter-spacing:.04em;border:1px solid #cddfff30;background:linear-gradient(120deg,#c3dcff20,#acd1ff09);border-radius:30px;padding:4px 11px;color:#f2f7ff}
+.beta-access strong span{text-transform:uppercase;font-size:10px;letter-spacing:.12em}
+.beta-access strong:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--tint);box-shadow:0 0 10px rgb(var(--light)/.7);transition:background .6s}
+.beta-access b{color:white;font-weight:600}
+.beta-access button{font-size:12px;color:white;padding:5px;text-decoration:underline}
+.beta-mail-note{display:flex;align-items:flex-start;gap:9px;margin:-5px 0 17px;color:#cedcf9;font-size:12px;line-height:1.65}
+.beta-mail-note svg{margin-top:3px;flex:none}
+.account-page [data-beta] .account-description{margin-bottom:22px}
+.account-page [data-beta] .access-links button:disabled{opacity:.55;cursor:not-allowed}
+.account-page [data-beta]:has([name="name"]) .account-field{margin-bottom:15px}
+@media(min-width:801px){
+  .account-page .account-card[data-beta]{margin-block:88px 58px}
+}
 .account-page .account-card h2{margin:0 0 12px;letter-spacing:-.052em;font-family:inherit;font-size:clamp(36px,3.55vw,54px);font-weight:600;line-height:1.15;color:#fafafa}
 .account-page h2 i{display:inline-block;width:.135em;height:.135em;margin-left:.065em;border-radius:50%;background:var(--tint);transition:background .6s}
 .account-page .account-description{font-size:14px;font-weight:400;line-height:1.7;color:var(--quiet);margin:0 0 clamp(32px,5vh,52px);letter-spacing:.035em}
@@ -87,6 +101,14 @@
 .account-page .account-field input::placeholder{color:#a5b6db;font-weight:400;font-size:14px}
 .account-page .account-field input:hover{border-color:#ffffff4a}
 .account-page .account-field input:focus{border-color:rgb(var(--light)/.8);box-shadow:0 0 0 4px rgb(var(--light)/.09);background-color:#ffffff04}
+.account-page .account-field input[aria-invalid=true]{border-color:#ffac92;box-shadow:0 0 0 3px #ff966116}
+.account-page #password-mismatch{color:#ffb8a0;font-size:13px;line-height:1.5;margin:7px 0 0}
+@media(max-height:880px){
+  .account-page .account-card:has(#access-confirm) .account-field{margin-bottom:12px}
+  .account-page .account-card:has(#access-confirm) .account-field>span{margin-bottom:6px}
+  .account-page .account-card:has(#access-confirm) .access-input input{height:47px}
+  .account-page .account-card:has(#access-confirm) .access-links{margin-top:10px}
+}
 .account-page .account-password button{display:grid;place-items:center;padding:0;right:5px;top:50%;transform:translateY(-50%);height:44px;width:44px;color:#b0c4ed;border-radius:9px}
 .account-page .account-password button svg{width:18px;height:18px;stroke-width:1.6}
 .account-page .account-password button:hover{color:white}

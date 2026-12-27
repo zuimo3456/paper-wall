@@ -1,0 +1,37 @@
+[Unit]
+Description=Paper Wall private Beta service
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=paper-wall-beta
+Group=paper-wall-beta
+WorkingDirectory=/opt/paper-wall-beta/current
+EnvironmentFile=/etc/paper-wall-beta/accounts.env
+ExecStart=/usr/local/bin/node /opt/paper-wall-beta/current/accounts-server/beta-private-server.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryHigh=512M
+MemoryMax=768M
+CPUQuota=100%
+TasksMax=64
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

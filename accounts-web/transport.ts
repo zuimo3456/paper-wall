@@ -1,6 +1,6 @@
 export const nativeClient=import.meta.env.VITE_PAPER_NATIVE==="1";
 type NativeReply={status:number;body:string};
-type NativeInfo={apiOrigin:string;channel:"preview"|"production"};
+type NativeInfo={apiOrigin:string;channel:"preview"|"production"|"beta"};
 type Invoke=<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
 let loaded:Promise<Invoke>|undefined,info:Promise<NativeInfo>|undefined;
 const invoke=()=>loaded??=import("@tauri-apps/api/core").then(api=>api.invoke);

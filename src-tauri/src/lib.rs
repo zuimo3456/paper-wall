@@ -17,7 +17,9 @@ struct NativeInfo {
 fn native_info() -> NativeInfo {
     NativeInfo {
         api_origin: API_ORIGIN,
-        channel: if cfg!(feature = "local-preview") {
+        channel: if cfg!(feature = "local-beta") {
+            "beta"
+        } else if cfg!(feature = "local-preview") {
             "preview"
         } else {
             "production"
@@ -39,7 +41,10 @@ async fn export_wall(app: tauri::AppHandle, contents: String) -> Result<bool, Fa
     }
     let value: serde_json::Value =
         serde_json::from_str(&contents).map_err(|_| Failure::new("export"))?;
-    if value["format"] != "paper-wall-export-v1" || !value["items"].is_array() {
+    let feedback = cfg!(feature = "local-beta") && value["format"] == "paperwall-beta-feedback-v1" && contents.len() <= 12000
+        && value.as_object().is_some_and(|obj| obj.len()==7)
+        && ["id","name","email","category","body","createdAt"].iter().all(|key| value[*key].as_str().is_some());
+    if !feedback && (value["format"] != "paper-wall-export-v1" || !value["items"].is_array()) {
         return Err(Failure::new("export"));
     }
     #[cfg(any(desktop, target_os = "android"))]
@@ -48,7 +53,7 @@ async fn export_wall(app: tauri::AppHandle, contents: String) -> Result<bool, Fa
         app.dialog()
             .file()
             .add_filter("JSON", &["json"])
-            .set_file_name("paper-wall.json")
+            .set_file_name(if feedback {"paperwall-feedback.json"} else {"paper-wall.json"})
             .save_file(move |file| {
                 let _ = send.send(file);
             });

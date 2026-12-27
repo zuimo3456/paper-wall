@@ -4,7 +4,7 @@ import type {AccountRuntime} from "./runtime-config.ts";
 import type {AccountMail} from "./account-mail.ts";
 
 export function accountAuthOptions(runtime:AccountRuntime,pool:pg.Pool,secret:string,mail:AccountMail):BetterAuthOptions{
-  const ownerOnly=runtime.stage==="owner-only";
+  const ownerOnly=runtime.stage==="owner-only"||runtime.stage==="beta-private";
   const production=runtime.stage!=="local-preview";
   return {
     appName:"纸上",baseURL:runtime.baseURL,secret,database:pool,trustedOrigins:[runtime.origin],
