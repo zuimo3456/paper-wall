@@ -49,4 +49,47 @@ try{
   assert.equal((await request("/api/auth/delete-user","POST",{password:fixture.password,confirmation:"注销"},cookie)).status,404);
   assert.equal((await request("/__local-mail/old")).status,404);
   console.log("PASS private Beta strict production runtime, peer guard, closed registration, secure scoped cookie, password owner authentication without verification, private feedback, no mail/reset/deletion");
+  // Upgrade in place, preserving the original owner's session and feedback.
+  await new Promise(done=>server.close(done));
+  const community=accountRuntime({...env,ACCOUNTS_DEPLOYMENT_MODE:"beta-community"});
+  const start=async()=>{
+    ({server}=await createAccountApplication({runtime:community,pool,secret,mail,beta:{
+      install:installBetaCapacity,capacity:betaCapacity,admin:betaAdmin,feedback:betaFeedback}}));
+    server.listen(5191,"127.0.0.1");await once(server,"listening");
+  };
+  await start();
+  const runtimeState=async()=> (await request("/api/runtime")).data.beta;
+  assert.deepEqual(await runtimeState(),{limit:50,remaining:49,paused:true,community:true});
+  const signup=()=>request("/api/auth/sign-up/email","POST",{name:"Synthetic tester",email:randomUUID()+"@example.invalid",password:randomBytes(24).toString("hex")});
+  assert.equal((await signup()).data.code,"BETA_PAUSED");
+  const toggle=async paused=>{
+    const current=await request("/api/beta/admin","GET",undefined,cookie);
+    assert.equal(current.status,200);
+    assert.equal((await request("/api/beta/admin","POST",{type:"registration",paused,revision:current.data.revision},cookie,ownerId)).status,200);
+  };
+  await toggle(false);
+  assert.equal((await request("/api/auth/delete-user","POST",{password:fixture.password,confirmation:"注销"},cookie)).status,403);
+  const member=await signup();assert.equal(member.status,200);
+  const memberId=member.data.user.id;
+  assert.equal(member.data.user.emailVerified,false);
+  const mc=member.cookies.find(s=>s.startsWith("__Secure-paper-beta-020.session_token=")).split(";")[0];
+  const inbox="/api/beta/feedback/inbox?page=1";
+  assert.equal((await request(inbox,"GET",undefined,mc,memberId)).status,403);
+  assert.equal((await request("/api/beta/admin","GET",undefined,mc)).status,403);
+  assert.equal((await request("/api/beta/feedback","POST",{id:randomUUID(),category:"使用建议",body:"Beta 022"},mc,memberId)).status,200);
+  assert.equal((await request(inbox,"GET",undefined,cookie,ownerId)).data.total,2);
+  await pool.query(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt")
+    SELECT 'test-'||i,'fixture','test-'||i||'@example.invalid',false,now(),now() FROM generate_series(1,47) i`);
+  assert.equal((await runtimeState()).remaining,1);
+  const race=await Promise.all([signup(),signup(),signup()]);
+  assert.deepEqual(race.map(r=>r.status).sort(),[200,409,409]);
+  assert.equal((await signup()).data.code,"BETA_FULL");
+  await new Promise(done=>server.close(done));await start();
+  assert.equal((await runtimeState()).remaining,0);
+  assert.equal((await request("/api/items","GET",undefined,mc,memberId)).status,200);
+  assert.equal((await request(inbox,"GET",undefined,cookie,ownerId)).data.total,2);
+  await toggle(true);
+  assert.equal((await signup()).data.code,"BETA_PAUSED");
+  assert.equal((await request("/api/auth/request-password-reset","POST",{email:fixture.email})).status,404);
+  console.log("PASS community upgrade, 49 open seats, no email, auto-login, owner-only feedback, 50th race, restart, pause");
 }finally{if(server?.listening)await new Promise(done=>server.close(done));await pool?.end();if(created&&/^paper_beta_020_test_[0-9a-f]{16}$/.test(db))await admin.query("DROP DATABASE "+db);await admin.end();}

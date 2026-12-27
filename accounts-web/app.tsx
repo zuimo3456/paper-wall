@@ -127,7 +127,7 @@ export default function AccountsApp(){
   return <Login beta={runtime?.beta} inviteOnly={runtime?.stage==="local-preview"&&runtime.inviteOnly===true} onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&!runtime?.beta&&link.verified?(fullOnVerify?messages.BETA_FULL:link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
 }
 export function PrivateWall({beta=false,user,zonesEnabled,onUnauthorized,accountControls,clientRef,fetcher=apiFetch}:{beta?:boolean;fetcher?:typeof apiFetch;user:User;zonesEnabled:boolean;onUnauthorized:()=>void;accountControls:ReactNode;clientRef:{current:OfflineWall|null}}){
-  const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher}));
+  const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher,beta}));
   const [status,setStatus]=useState<SyncState>(source.status),[conflictsOpen,setConflictsOpen]=useState(false),[error,setError]=useState("");
   const expireSession=useEffectEvent(onUnauthorized);
   useEffect(()=>{

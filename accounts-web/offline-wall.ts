@@ -15,6 +15,7 @@ class SyncFailure extends Error {status:number; constructor(status:number,messag
 export class OfflineWall implements WallSource {
   accountId:string;
   private store:WallStore;
+  private readonly beta:boolean;
   private fetcher:Fetcher;
   private online:()=>boolean;
   private listeners=new Set<()=>void>();
@@ -23,8 +24,8 @@ export class OfflineWall implements WallSource {
   private broadcaster:BroadcastChannel|null=null;
   private lock:<T>(run:()=>Promise<T>)=>Promise<T>;
   status:SyncState={phase:"ready",pending:0,conflicts:[],message:"",lastSync:0};
-  constructor(options:{accountId:string;store:WallStore;fetcher?:Fetcher;online?:()=>boolean;broadcast?:boolean;lock?:<T>(run:()=>Promise<T>)=>Promise<T>}){
-    this.accountId=options.accountId;this.store=options.store;
+  constructor(options:{accountId:string;store:WallStore;beta?:boolean;fetcher?:Fetcher;online?:()=>boolean;broadcast?:boolean;lock?:<T>(run:()=>Promise<T>)=>Promise<T>}){
+    this.accountId=options.accountId;this.store=options.store;this.beta=options.beta===true;
     this.fetcher=options.fetcher??((input,init)=>fetch(input,init));
     this.online=options.online??(()=>navigator.onLine);
     this.lock=options.lock??(async run=>{
@@ -137,7 +138,7 @@ export class OfflineWall implements WallSource {
       try{
         // A browser cookie can change in another window; never replay A's queue as B.
         const session=await (await this.api("/api/auth/get-session")).json() as {user?:{id:string;emailVerified:boolean}}|null;
-        if(session?.user?.id!==this.accountId||!session.user.emailVerified)throw new SyncFailure(401,"登录账号已变化，请重新登录原账号。本机修改仍保留。");
+        if(session?.user?.id!==this.accountId||(!this.beta&&!session.user.emailVerified))throw new SyncFailure(401,"登录账号已变化，请重新登录原账号。本机修改仍保留。");
         const pull=async()=>{
           const data=await(await this.api("/api/items")).json() as {items:SavedItem[]};
           if(!Array.isArray(data.items))throw new SyncFailure(502,"未收到完整纸墙，已保留本机版本。");
