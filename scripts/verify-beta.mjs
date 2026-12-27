@@ -24,9 +24,7 @@ try{
   pool=new pg.Pool({...config,database:db,max:9});
   const origin="http://127.0.0.1:5191",runtime={origin,baseURL:origin,listenPort:5191,stage:"local-preview"};
   const mailbox=new Map();
-  const mail={mode:"local-preview",page:()=>null,send:async(kind,to,url)=>{
-    assert.ok(new URL(url).origin===origin);mailbox.set(kind+to,url);
-  }};
+  const mail={mode:"disabled",page:()=>null,send:async()=>{throw Error("Unexpected Beta email delivery");}};
   const options={pool,runtime,mail,secret:randomBytes(48).toString("hex"),beta:{install:installBetaCapacity,capacity:betaCapacity,admin:betaAdmin,feedback:betaFeedback}};
   await assert.rejects(createAccountApplication({...options,runtime:{...runtime,stage:"owner-only"}}),/dedicated local/);
   const app=await createAccountApplication(options);
@@ -40,23 +38,21 @@ try{
   const account=()=>({name:"Beta",email:randomUUID()+"@example.invalid",password:randomBytes(18).toString("hex")});
   const register=user=>request("/api/auth/sign-up/email",{...user,callbackURL:origin+"/account/verified"});
   const login=user=>request("/api/auth/sign-in/email",{email:user.email,password:user.password});
-  const verify=async user=>{
-    const url=mailbox.get("verify"+user.email);assert.ok(url);
-    const r=await fetch(url,{redirect:"manual"});
-    assert.ok([200,302].includes(r.status)&&!r.headers.get("location")?.includes("error="));
+  const legacyVerified=async user=>{ // Simulate existing previously verified accounts only.
+    await pool.query('UPDATE "user" SET "emailVerified"=true WHERE email=$1',[user.email]);
   };
   const remaining=async()=> (await request("/api/runtime")).data.beta.remaining;
   if(process.argv.includes("--distinct")){
     await checkDistinctWalls({auth:app.auth,origin,account,mailbox,remaining,request});
   }else if(process.argv.includes("--admin")){
-    const make=async()=>{
+    const make=async(legacy=false)=>{
       const u=account();
-      assert.equal((await register(u)).status,200);
-      await verify(u);
+      const signup=await register(u);assert.equal(signup.status,200);assert.equal(signup.data.user.emailVerified,false);
+      if(legacy)await legacyVerified(u);
       const {cookie,data}=await login(u);
       return {id:data.user.id,cookie};
     };
-    const a=await make(),b=await make(),c=await make();
+    const a=await make(true),b=await make(true),c=await make();
     const pending=account();
     assert.equal((await register(pending)).status,200);
     const list=u=>request("/api/beta/admin",null,u?.cookie);
@@ -73,7 +69,7 @@ try{
     assert.equal((await post(a,grant,b.id)).status,403);
     assert.equal((await post(b,grant)).status,403);
     assert.equal((await post(a,{...grant,target:a.id})).status,403);
-    assert.equal((await post(a,{...grant,target:info.users.find(x=>!x.verified).id})).status,403);
+    assert.equal((await post(a,{...grant,target:c.id})).status,403);
     assert.equal((await post(a,grant)).status,200);
     const readonly=(await list(b)).data;
     assert.equal(readonly.events.length,0);
@@ -85,7 +81,6 @@ try{
     assert.equal((await post(a,pause)).status,409);
     assert.equal((await post(b,{...pause,revision:2})).status,200);
     assert.equal((await register(account())).data.code,"BETA_PAUSED");
-    await verify(pending);
     assert.equal((await login(pending)).status,200);
     assert.equal((await request("/api/items",null,c.cookie)).status,200);
     const logout={type:"logout",target:c.id,revision:3};
@@ -100,8 +95,8 @@ try{
     assert.equal((await list(a)).data.events.length,6);
     console.log("PASS admin scopes, privacy, stale changes, registration, sessions, revocation and audit");
   }else if(process.argv.includes("--feedback")){
-    const make=async()=>{const u=account();assert.equal((await register(u)).status,200);await verify(u);const {cookie,data}=await login(u);return {...u,id:data.user.id,cookie};};
-    const owner=await make(),member=await make(),other=await make();
+    const make=async(legacy=false)=>{const u=account();assert.equal((await register(u)).status,200);if(legacy)await legacyVerified(u);const {cookie,data}=await login(u);return {...u,id:data.user.id,cookie};};
+    const owner=await make(true),member=await make(),other=await make(true);
     await pool.query("UPDATE beta_control SET owner_id=$1",[owner.id]);
     const inbox=u=>request("/api/beta/feedback/inbox?page=1",null,u?.cookie,"GET",u?.id);
     const submit=(u,body,id=u?.id)=>request("/api/beta/feedback",body,u?.cookie,"POST",id);
@@ -125,7 +120,7 @@ try{
     assert.equal((await importFile(owner,f)).status,409);
     const result=await inbox(owner);assert.equal(result.status,200);assert.equal(result.data.total,2);
     const own=result.data.feedback.find(x=>x.source==="local"),fromFile=result.data.feedback.find(x=>x.source==="imported");
-    assert.equal(own.email,member.email);assert.equal(own.body,content.body);assert.equal(fromFile.email,f.email);assert.equal(fromFile.body,f.body);
+    assert.equal(own.email,member.email);assert.equal(own.emailVerified,false);assert.equal(own.body,content.body);assert.equal(fromFile.email,f.email);assert.equal(fromFile.body,f.body);
     assert.equal((await inbox(member)).status,403);
     for(let n=1;n<10;n++)assert.equal((await submit(member,{...content,id:randomUUID()})).status,200);
     assert.equal((await submit(member,{...content,id:randomUUID()})).status,429);
@@ -138,76 +133,47 @@ try{
     console.log("PASS feedback submission, idempotency, validation, owner-only inbox, imported identity and duplicate rejection, daily limits, restart, deletion, rendered text payload");
   }else await checkLifecycle();
   async function checkLifecycle(){
-    const a=account(),b=account();
-    assert.equal(await remaining(),50);
-    assert.ok([400,422].includes((await register({...a,password:"short"})).status));
-    assert.equal(await remaining(),50);
-    assert.equal((await register(a)).status,200);
+    const a=account(),b=account();assert.equal(await remaining(),50);
+    assert.ok([400,422].includes((await register({...a,password:"short"})).status));assert.equal(await remaining(),50);
+    assert.equal((await register({...a,emailVerified:true})).status,400);
+    const first=await register(a);assert.equal(first.status,200);assert.equal(first.data.user.emailVerified,false);assert.ok(first.cookie.startsWith("paper-beta-020."));
+    assert.equal((await request("/api/auth/get-session",null,first.cookie)).data.user.emailVerified,false);
     assert.equal(await remaining(),49);
-    assert.equal((await login(a)).data.code,"EMAIL_NOT_VERIFIED");
-    assert.equal((await request("/api/items")).status,401);
-    await verify(a);
-    assert.equal((await request("/api/items")).status,401);
-    const session=await login(a);assert.equal(session.status,200);
-    assert.ok(session.cookie.startsWith("paper-beta-020."));
-    assert.equal((await register(b)).status,200);
-    await verify(b);
-    const sb=await login(b);assert.equal(sb.status,200);
+    const same=await register({...a,email:a.email.toUpperCase(),password:randomBytes(24).toString("hex")});assert.ok(same.status>=400);
+    assert.equal((await login({...a,password:"incorrect-password"})).status,401);
+    const session=await login(a);assert.equal(session.status,200);assert.equal(session.data.user.emailVerified,false);
+    const second=await register(b);assert.equal(second.status,200);const sb=await login(b);assert.equal(sb.status,200);
     const item={id:randomUUID(),kind:"todo",title:"仅合成账号 A 可见",createdAt:1,archivedAt:null,note:""};
-    assert.equal((await request("/api/items",{item,revision:0},session.cookie,"PUT")).status,200);
+    assert.equal((await request("/api/items")).status,401);
+    assert.equal((await request("/api/items",{item,revision:0},session.cookie,"PUT",session.data.user.id)).status,200);
     assert.equal((await request("/api/items",null,session.cookie)).data.items.length,1);
     assert.deepEqual((await request("/api/items",null,sb.cookie)).data.items,[]);
-    console.log("PASS email verification, password login, private sessions and A/B data isolation");
-    const late=account();assert.equal((await register(late)).status,200);
-    await pool.query("UPDATE beta_seats SET reserved_until=now()-interval '1 second' WHERE reserved_until IS NOT NULL");
-    assert.equal(await remaining(),48);
-    // Fill with real table rows, without bypassing the registration rate limiter.
-    const seed=async()=>pool.query(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt")
-      VALUES ($1,'fixture',$2,true,now(),now())`,[randomUUID(),randomUUID()+"@example.invalid"]);
-    await Promise.all(Array.from({length:47},seed));
-    assert.equal(await remaining(),1);
-    const race=[account(),account(),account()];
-    const results=await Promise.all(race.map(register));
-    const statuses=results.map(r=>r.status).sort();
-    assert.deepEqual(statuses,[200,409,409]);
-    assert.equal(results.filter(r=>r.data?.code==="BETA_FULL").length,2);
-    const winner=race[results.findIndex(r=>r.status===200)];
-    await verify(winner);
-    assert.equal((await login(winner)).status,200);
-    assert.equal(await remaining(),0);
-    assert.equal((await register(account())).data.code,"BETA_FULL");
-    await assert.rejects(seed(),/BETA_FULL/);
-    const refused=await fetch(mailbox.get("verify"+late.email),{redirect:"manual"});
-    assert.equal(refused.status,302);
-    assert.ok(refused.headers.get("location")?.endsWith("/account/verified?error=BETA_FULL"));
-    await assert.rejects(pool.query('UPDATE "user" SET "emailVerified"=true WHERE email=$1',[late.email]),/BETA_FULL/);
-    assert.equal((await pool.query('SELECT count(*) FROM "user" WHERE "emailVerified"')).rows[0].count,"50");
-    // Simulate the polling burst from 50 tabs sharing a network, without
-    // changing the login or password-recovery throttles.
-    const polls=await Promise.all(Array.from({length:50},async()=>{
-      const current=await request("/api/auth/get-session",null,session.cookie);
-      assert.ok(current.status===200&&current.data?.user?.email===a.email);
-      return request("/api/items",null,session.cookie);
-    }));
-    assert.ok(polls.every(p=>p.status===200&&p.data.items[0]?.id===item.id));
-    console.log("PASS 50 concurrent session and wall reads using one verified synthetic account");
-    await installBetaCapacity(pool);
-    assert.equal(await remaining(),0);
-    console.log("PASS expiration, slot 50 contention, verified seats, database guard and restart");
+    assert.equal((await request("/api/auth/send-verification-email",{email:a.email})).status,404);
+    assert.equal((await request("/api/auth/verify-email?token=old-token")).status,404);
+    assert.equal((await request("/api/auth/request-password-reset",{email:a.email})).status,404);
+    assert.equal((await request("/api/auth/reset-password",{token:"old-token",newPassword:"new-password-test"})).status,404);
+    assert.equal((await request("/__local-mail/synthetic-old-key")).status,404);
+    assert.equal(mailbox.size,0);
+    assert.equal((await request("/healthz")).data.emailVerificationRequired,false);
+    assert.equal((await request("/api/runtime")).data.emailMode,"disabled");
+    console.log("PASS direct signup, password authentication, email remains unverified, no verification/reset/mailbox, private account isolation");
+    // Legacy verified account remains verified; no newly registered address can claim owner by email.
+    await legacyVerified(a);await pool.query("UPDATE beta_control SET owner_id=$1",[session.data.user.id]);
+    await pool.query("UPDATE beta_seats SET reserved_until=now()-interval '1 hour' WHERE user_id=$1",[sb.data.user.id]);
+    await installBetaCapacity(pool);assert.equal(await remaining(),48);
+    assert.equal((await login(a)).data.user.emailVerified,true);
+    const seed=async()=>pool.query(`INSERT INTO "user"(id,name,email,"emailVerified","createdAt","updatedAt") VALUES ($1,'fixture',$2,false,now(),now())`,[randomUUID(),randomUUID()+"@example.invalid"]);
+    await Promise.all(Array.from({length:47},seed));assert.equal(await remaining(),1);
+    const race=[account(),account(),account()];const results=await Promise.all(race.map(register));
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409,409]);assert.equal(results.filter(r=>r.data?.code==="BETA_FULL").length,2);
+    assert.equal(await remaining(),0);assert.equal((await register(account())).data.code,"BETA_FULL");await assert.rejects(seed(),/BETA_FULL/);
+    assert.equal((await pool.query('SELECT count(*) FROM "user"')).rows[0].count,"50");
     assert.equal((await login(a)).status,200);
-    assert.equal((await request("/api/auth/request-password-reset",{email:a.email,redirectTo:origin+"/account/reset"})).status,200);
-    const reset=mailbox.get("reset"+a.email);assert.ok(reset);
-    const redirect=await fetch(reset,{redirect:"manual"});
-    const token=new URL(redirect.headers.get("location"),origin).searchParams.get("token");assert.ok(token);
-    const newPassword=randomBytes(24).toString("hex");
-    assert.equal((await request("/api/auth/reset-password",{token,newPassword})).status,200);
-    assert.equal((await request("/api/items",null,session.cookie)).status,401);
-    assert.equal((await login({...a,password:newPassword})).status,200);
+    const polls=await Promise.all(Array.from({length:50},async()=>{const current=await request("/api/auth/get-session",null,session.cookie);assert.ok(current.status===200&&current.data?.user?.email===a.email);return request("/api/items",null,session.cookie);}));assert.ok(polls.every(p=>p.status===200&&p.data.items[0]?.id===item.id));
+    await installBetaCapacity(pool);assert.equal(await remaining(),0);
     assert.equal((await request("/api/auth/delete-user",{password:b.password,confirmation:"注销"},sb.cookie)).status,200);
-    assert.equal(await remaining(),1);
-    await verify(late);
-    assert.equal(await remaining(),0);
-    console.log("PASS password recovery at capacity, revoked old sessions, freed and reclaimed seat");
+    assert.equal(await remaining(),1);assert.equal((await register(account())).status,200);assert.equal(await remaining(),0);
+    console.log("PASS 50 account hard cap, concurrent last-seat contention, legacy reservation migration, logout/deletion release, preserved verified owner and 50 concurrent reads");
   }
 }finally{
   if(server?.listening)await new Promise(resolve=>server.close(resolve));
@@ -224,8 +190,7 @@ async function checkDistinctWalls({auth,origin,account,mailbox,remaining,request
   async function prepare(n){
     const user=account(),headers=new Headers({Origin:origin});
     await auth.api.signUpEmail({headers,body:{...user,callbackURL:origin+"/account/verified"}});
-    const url=new URL(mailbox.get("verify"+user.email));
-    await auth.api.verifyEmail({headers,query:{token:url.searchParams.get("token")}});
+    assert.equal(mailbox.size,0);
     const response=await auth.api.signInEmail({headers,asResponse:true,body:{email:user.email,password:user.password}});
     assert.equal(response.status,200);
     const cookie=response.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");

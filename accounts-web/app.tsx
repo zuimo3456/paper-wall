@@ -66,7 +66,7 @@ export default function AccountsApp(){
       if(current!==sequence.current)return;
       if(configuration.status==="fulfilled")availableRuntime=configuration.value;
       if(session.status==="fulfilled")identifiedUserId=session.value?.user?.id;
-      if(session.status==="fulfilled"&&(!session.value?.user||!session.value.user.emailVerified)){
+      if(session.status==="fulfilled"&&(!session.value?.user||(configuration.status==="fulfilled"&&!configuration.value.beta&&!session.value.user.emailVerified))){
         await rememberIdentity(null);if(current!==sequence.current)return;
         setUser(null);setRuntime(configuration.status==="fulfilled"?configuration.value:null);setError("");
         if(session.value?.user)setAccountNotice("请先验证邮箱，再回来登录。原有事项会保留。");return;
@@ -83,7 +83,7 @@ export default function AccountsApp(){
       if(current!==sequence.current)return;
       if(availableRuntime?.stage==="controlled"){
         setUser(null);setRuntime(availableRuntime);setError("");
-      }else if(cached?.user.emailVerified&&cached.runtime.stage!=="controlled"&&(!identifiedUserId||cached.user.id===identifiedUserId)){
+      }else if(cached&&(cached.user.emailVerified||!!cached.runtime.beta)&&cached.runtime.stage!=="controlled"&&(!identifiedUserId||cached.user.id===identifiedUserId)){
         setUser(cached.user);setRuntime(cached.runtime);setError("");
       }else{setRuntime(null);setUser(null);setError("暂时连接不到服务，请检查网络后再试一次。");}
     }
@@ -113,7 +113,7 @@ export default function AccountsApp(){
   if(loading)return <main className="account-loading"><span className="loading-paper" aria-hidden="true"/><p role="status">正在打开你的墙…</p></main>;
   if(runtime?.stage==="controlled")return <AccountFrame><section className="account-card" aria-labelledby="controlled-title"><h2 id="controlled-title">纸上paperwall 正在准备中</h2><p className="account-description" role="status">账号和事项功能暂未开放。正式上线后，就可以在这里打开自己的墙。</p></section></AccountFrame>;
   const ownerOnly=runtime?.stage==="owner-only";
-  if(link.reset&&runtime&&!ownerOnly)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
+  if(link.reset&&runtime&&!ownerOnly&&!runtime.beta)return <ResetPassword token={link.error?"":link.token} onReturn={message=>{window.history.replaceState(null,"","/");setLink({reset:false,token:"",error:false,verified:false});setAccountNotice(message);void refresh();}}/>;
   if(user&&runtime?.beta&&nativeClient&&nativePage==="feedback")return <FeedbackInbox key={user.id} userId={user.id} onBack={()=>setNativePage("admin")}/>;
   if(user&&runtime?.beta&&nativeClient&&nativePage==="admin")return <AdminPage key={user.id} userId={user.id} onBack={()=>setNativePage("wall")} onFeedback={()=>setNativePage("feedback")}/>;
   if(user&&runtime?.beta&&!nativeClient&&location.pathname==="/admin/feedback")return <FeedbackInbox key={user.id} userId={user.id}/>;
@@ -123,7 +123,7 @@ export default function AccountsApp(){
     {settings?<AccountSettings beta={!!runtime?.beta} onNavigate={nativeClient?page=>{setSettings(false);setNativePage(page);}:undefined} user={user} onClose={()=>setSettings(false)} onDeleted={deleted} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber} clientRef={client}/>:null}
     {accountNotice?<div className="account-message" role="alert">{accountNotice}</div>:null}
   </div>;
-  return <Login beta={runtime?.beta} inviteOnly={runtime?.stage==="local-preview"&&runtime.inviteOnly===true} onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&link.verified?(fullOnVerify?messages.BETA_FULL:link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
+  return <Login beta={runtime?.beta} inviteOnly={runtime?.stage==="local-preview"&&runtime.inviteOnly===true} onSignedIn={signedIn} connectionError={error} notice={accountNotice||(!ownerOnly&&!runtime?.beta&&link.verified?(fullOnVerify?messages.BETA_FULL:link.error?"验证链接已失效，请重新发送邮件。":"邮箱验证完成，请登录。"):"")} retry={()=>void refresh()} emailMode={runtime?.emailMode||"disabled"} ownerOnly={ownerOnly} icpNumber={runtime?.icpNumber}/>;
 }
 export function PrivateWall({beta=false,user,zonesEnabled,onUnauthorized,accountControls,clientRef,fetcher=apiFetch}:{beta?:boolean;fetcher?:typeof apiFetch;user:User;zonesEnabled:boolean;onUnauthorized:()=>void;accountControls:ReactNode;clientRef:{current:OfflineWall|null}}){
   const [source]=useState(()=>new OfflineWall({accountId:user.id,store:privateWallStore(user.id),fetcher}));
@@ -206,12 +206,12 @@ function Login({beta,inviteOnly,onSignedIn,connectionError,notice,retry,emailMod
         await request(mode==="forgot"?"request-password-reset":"send-verification-email",{email:email.trim(),...(mode==="forgot"?{redirectTo:await accountCallback("/account/reset")}:{callbackURL:await accountCallback("/account/verified")})});
         setSent(emailMode==="local-preview"?(mode==="forgot"?"如果这个邮箱已注册，重设密码邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。":"如果这个邮箱需要验证，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到，链接30分钟内有效。"):(mode==="forgot"?"已提交请求。如果这个邮箱已注册且符合发送条件，请查收重设密码邮件。链接30分钟内有效。":"已提交请求。如果这个邮箱需要验证且符合发送条件，请查收验证邮件。链接30分钟内有效。"));
       }else if(register){
-        await request("sign-up/email",{...(inviteOnly?{inviteCode:inviteCode.trim()}:{}),email:email.trim(),password,name:name.trim(),callbackURL:await accountCallback("/account/verified")});
-        if(beta)void refreshSeats();
+        await request("sign-up/email",{...(inviteOnly?{inviteCode:inviteCode.trim()}:{}),email:email.trim(),password,name:name.trim(),...(beta?{}:{callbackURL:await accountCallback("/account/verified")})});
+        if(beta){clearPasswords();await onSignedIn();return;}
         setInviteCode("");clearPasswords();setMode("verify");setSent(emailMode==="local-preview"?"如果这个邮箱可以注册，验证邮件会出现在“本机验收邮件”页。真实邮箱不会收到；验证后再回来登录。":"已提交注册请求。如果邮箱可以注册且符合发送条件，请查收验证邮件，验证后再回来登录。");
       }else{await request("sign-in/email",{email:email.trim(),password,rememberMe:true});setPassword("");await onSignedIn();}
     }catch(e){if(beta&&e instanceof AuthError&&["BETA_FULL","BETA_PAUSED"].includes(e.code))void refreshSeats();
-      if(e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");clearPasswords();}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
+      if(!beta&&e instanceof AuthError&&e.code==="EMAIL_NOT_VERIFIED"){setMode("verify");clearPasswords();}setError(e instanceof TypeError?"连接暂时中断，请检查网络后重试。":e instanceof Error?e.message:"暂时无法完成，请重试。");}
     finally{submitting.current=false;setBusy(false);}
   }
   return <AccountFrame icpNumber={icpNumber}>
@@ -223,12 +223,12 @@ function Login({beta,inviteOnly,onSignedIn,connectionError,notice,retry,emailMod
       </div>}
       <div className="access-content" key={mode}>
         <h2 id="account-title">{register?"Create account":mode==="forgot"?"Reset password":mode==="verify"?"Verify email":"Welcome back"}<i aria-hidden="true"/></h2>
-        <p className="account-description">{paused&&(register||mode==="login")?messages.BETA_PAUSED:seats&&mode==="login"?(full?"注册已满，已有账号可正常登录。":"本地内测 · 用邮箱和密码登录你的纸墙。"):seats&&register?(full?"名额已满，请稍后再试。":"无需邀请码，注册后请在 30 分钟内验证邮箱。"):register?"创建你的私人事项墙":mode==="forgot"?"输入邮箱，获取重设密码的链接。":mode==="verify"?"验证邮箱后，就可以登录了。":"登录后，继续你的计划。"}</p>
-        {seats&&mode!=="login"&&<p className="beta-mail-note"><Mail size={15}/><span>请用测试密码。双击项目目录中的「打开Beta验收信箱.cmd」查收模拟邮件，不会向真实邮箱发信。</span></p>}
+        <p className="account-description">{paused&&(register||mode==="login")?messages.BETA_PAUSED:seats&&mode==="login"?(full?"注册已满，已有账号可正常登录。":"本地内测 · 用邮箱和密码登录你的纸墙。"):seats&&register?(full?"名额已满，请稍后再试。":"无需邀请码，不验证邮箱；注册成功即可进入纸墙。"):register?"创建你的私人事项墙":mode==="forgot"?"输入邮箱，获取重设密码的链接。":mode==="verify"?"验证邮箱后，就可以登录了。":"登录后，继续你的计划。"}</p>
+        {seats&&<p className="beta-mail-note"><Mail size={15}/><span>邮箱仅作为账号标识，不确认邮箱归属，不会发邮件。请使用自己的邮箱与独立密码并妥善保存；本轮内测暂不支持邮箱找回密码。</span></p>}
         {!seats&&!ownerOnly && mode!=="login" && <p className="account-local-mail-note">{emailMode==="local-preview"?"本机预览邮件请在「本机验收邮件」页查看，真实邮箱不会收到邮件。":emailMode==="ses"?"邮件中的链接 30 分钟内有效。":"账号服务暂时不可用，请稍后重试。"}</p>}
         {connectionError?<div className="account-error" role="alert">{connectionError}<button type="button" onClick={retry}>重新连接</button></div>:null}
         {notice&&mode==="login"?<p className="account-notice" role="status">{notice}</p>:null}
-        {sent?<p className="account-notice" role="status">{seats?(mode==="forgot"?"已提交重设请求，请到本机信箱查看。":"已提交验证请求。验证完成后，请返回登录。"):sent}</p>:null}
+        {sent?<p className="account-notice" role="status">{sent}</p>:null}
         <form onSubmit={e=>void submit(e)}>
           {register && inviteOnly && <label className="account-field">
             <span>内测邀请码</span><div className="access-input"><LockKeyhole aria-hidden="true"/><input name="inviteCode" autoComplete="off" spellCheck={false} placeholder="输入一次性邀请码" value={inviteCode} onChange={e=>setInviteCode(e.target.value)} required maxLength={64} disabled={busy}/></div>
@@ -241,7 +241,7 @@ function Login({beta,inviteOnly,onSignedIn,connectionError,notice,retry,emailMod
           </label>
           {!emailOnly && <div className="account-field">
             <span><label htmlFor="access-password">密码</label>
-              {register?<small>至少 10 个字符</small>:!ownerOnly && <button type="button" disabled={busy} onClick={()=>switchMode("forgot")}>忘记密码？</button>}
+              {register?<small>至少 10 个字符</small>:!ownerOnly&&!beta && <button type="button" disabled={busy} onClick={()=>switchMode("forgot")}>忘记密码？</button>}
             </span>
             <div className="access-input account-password"><LockKeyhole aria-hidden="true"/>
               <input id="access-password" name="password" type={showPassword?"text":"password"} placeholder={register?"请设置密码":"输入密码"} autoComplete={register?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={register?10:1} maxLength={128} disabled={busy}/>
@@ -262,14 +262,14 @@ function Login({beta,inviteOnly,onSignedIn,connectionError,notice,retry,emailMod
           </div>}
           {error?<p className="account-error" role="alert">{error}</p>:null}
           <button className="account-submit primary" type="submit" disabled={busy||!!connectionError||(register&&full)}>
-            {busy?"正在处理…":register?(paused?"注册已暂停":full?"本轮内测已满":"注册并验证邮箱"):mode==="forgot"?"发送重设链接":mode==="verify"?"重新发送验证邮件":"登录"}
+            {busy?"正在处理…":register?(paused?"注册已暂停":full?"本轮内测已满":beta?"创建账号":"注册并验证邮箱"):mode==="forgot"?"发送重设链接":mode==="verify"?"重新发送验证邮件":"登录"}
             {busy?<LoaderCircle aria-hidden="true"/>:<ArrowRight aria-hidden="true"/>}
           </button>
         </form>
         {!ownerOnly && <div className="access-links">
           {emailOnly?<button type="button" disabled={busy} onClick={()=>switchMode("login")}>返回登录</button>:<>
             <span>{register?"已有账号？":"还没有账号？"} <button type="button" disabled={busy||(!register&&full)} onClick={()=>switchMode(register?"login":"register")}>{register?"登录":"创建账号"}</button></span>
-            {!register && <button type="button" className="access-verify" disabled={busy} onClick={()=>switchMode("verify")}>验证邮箱</button>}
+            {!register&&!beta && <button type="button" className="access-verify" disabled={busy} onClick={()=>switchMode("verify")}>验证邮箱</button>}
           </>}
         </div>}
       </div>
@@ -308,5 +308,5 @@ function AccountSettings({user,onClose,onDeleted,ownerOnly,icpNumber,clientRef,b
     const url=URL.createObjectURL(new Blob([contents],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="paper-wall.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);setNotice("已发起下载，包含这台设备上尚未同步的修改。请确认文件已保存。");
   }catch(e){setError(e instanceof Error?e.message:"暂时无法导出。");}finally{submitting.current=false;setBusy(false);}}
   async function remove(event:FormEvent){event.preventDefault();if(submitting.current)return;submitting.current=true;setBusy(true);setError("");try{await request("delete-user",{password,confirmation});setPassword("");onDeleted();}catch(e){setError(e instanceof Error?e.message:"暂时无法注销账号。");}finally{submitting.current=false;setBusy(false);}}
-  return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}{ownerOnly?null:<small>邮箱已验证</small>}</p>{beta&&<AdminEntry userId={user.id} onNavigate={onNavigate}/>}<section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section>{ownerOnly?<p><FilingLink number={icpNumber}/></p>:<section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>}{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
+  return <dialog ref={dialog} className="account-settings" aria-labelledby="settings-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}><div className="settings-heading"><h2 id="settings-title">我的账号</h2><button type="button" onClick={onClose} disabled={busy} aria-label="关闭账号设置">×</button></div><p className="settings-email">{user.email}{ownerOnly?null:<small>{user.emailVerified?"邮箱已验证":"邮箱未验证 · Beta 账号可用"}</small>}</p>{beta&&<AdminEntry userId={user.id} onNavigate={onNavigate}/>}<section><h3>留一份自己的计划</h3><p>下载全部事项、归档和纸张位置，保存到自己的设备。</p><button type="button" className="settings-export" onClick={()=>void exportWall()} disabled={busy}>导出我的事项</button></section>{ownerOnly?<p><FilingLink number={icpNumber}/></p>:<section className="account-danger"><h3>注销账号</h3><p>账号和墙上的全部事项会被永久删除，无法撤回。请先确认已经保存需要的内容。</p><form onSubmit={event=>void remove(event)}><label className="account-field"><span>当前密码</span><input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required maxLength={128} disabled={busy}/></label><label className="account-field"><span>填写“注销”确认</span><input value={confirmation} onChange={e=>setConfirmation(e.target.value)} required maxLength={2} autoComplete="off" disabled={busy}/></label><button type="submit" className="settings-delete" disabled={busy||!password||confirmation!=="注销"}>{busy?"正在处理…":"永久注销账号与事项"}</button></form></section>}{error?<p className="account-error" role="alert">{error}</p>:null}{notice?<p className="account-notice" role="status">{notice}</p>:null}</dialog>;
 }

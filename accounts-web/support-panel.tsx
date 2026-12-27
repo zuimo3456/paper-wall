@@ -143,7 +143,7 @@ function Report({status,beta,accountId,identity}:{status:SyncState;beta?:boolean
     catch{preview.current?.select();say("请手动复制选中的报告。");}
   }
   return <section onChange={()=>say("")}><h2>反馈与故障报告</h2>
-    <p>{beta?"主动提交后，本服务所有者可看到你的账号名称、邮箱和填写的反馈。不会附带纸墙内容或诊断信息。独立体验包可导出文件后手动交给管理员。":"只生成本机报告，不会自动发送。"}请勿填写密码或私人计划。</p>
+    <p>{beta?"主动提交后，本服务所有者可看到你的账号名称、注册邮箱和填写的反馈（邮箱不代表身份已验证）。不会附带纸墙内容或诊断信息。独立体验包可导出文件后手动交给管理员。":"只生成本机报告，不会自动发送。"}请勿填写密码或私人计划。</p>
     <nav>{["使用建议","操作异常","同步问题"].map(t=><button key={t} aria-pressed={category===t} onClick={()=>{change(t);say("");}}>{t}</button>)}</nav>
     <textarea aria-label="反馈内容" value={body} onChange={e=>write(e.target.value)} maxLength={1200} placeholder="你做了什么？发生了什么？你希望怎样改进？"/>
     <label><input type="checkbox" checked={diagnostics} onChange={e=>include(e.target.checked)}/>附上版本、平台和同步概况</label>

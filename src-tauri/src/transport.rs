@@ -62,6 +62,7 @@ fn unix_time() -> u64 {
 
 pub fn allowed_request(method: &str, path: &str) -> bool {
     if cfg!(feature = "local-beta") {
+        if matches!(path, "/api/auth/send-verification-email" | "/api/auth/request-password-reset" | "/api/auth/reset-password") { return false; }
         if method == "GET" && matches!(path, "/api/beta/access" | "/api/beta/admin") { return true; }
         if method == "GET" {
             if let Some(n) = path.strip_prefix("/api/beta/feedback/inbox?page=") {
@@ -295,6 +296,7 @@ mod tests {
     #[test]
     fn beta_routes_are_channel_bound_and_query_limited() {
         assert_eq!(allowed_request("POST", "/api/beta/feedback"), cfg!(feature="local-beta"));
+        assert_eq!(allowed_request("POST", "/api/auth/request-password-reset"), !cfg!(feature="local-beta"));
         assert_eq!(allowed_request("GET", "/api/beta/feedback/inbox?page=1"), cfg!(feature="local-beta"));
         assert!(!allowed_request("GET", "/api/beta/feedback/inbox?page=1&token=bad"));
         assert!(!allowed_request("GET", "/api/beta/feedback/inbox?page=10001"));

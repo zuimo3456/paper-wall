@@ -12,8 +12,8 @@ type Command={type:"registration";paused:boolean}|{type:"logout";target:string}|
 const roles={owner:"所有者",admin:"管理员",member:"成员"};
 const format=new Intl.DateTimeFormat("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
 const date=(input:string)=>format.format(new Date(input));
-const state=(u:Member)=>u.verified?"已验证":u.reservedUntil?"待验证":"已过期";
-const options=["全部状态","已验证","待验证","已过期","管理团队"];
+const state=(u:Member)=>u.verified?"邮箱已验证":"邮箱未验证";
+const options=["全部状态","邮箱已验证","邮箱未验证","管理团队"];
 
 export function AdminEntry({userId,onNavigate}:{userId:string;onNavigate?:(page:"admin"|"feedback")=>void}){
   const [owner,setOwner]=useState<boolean|null>(null);
@@ -57,7 +57,7 @@ function Editor({data,me,target,close,reload}:{data:Directory;me:Member;target:M
   return <dialog ref={ref} aria-labelledby="ba-title" className="ba-dialog" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     <header><h2 id="ba-title">{!target?(data.paused?"恢复新用户注册？":"暂停新用户注册？"):logout?"结束全部登录会话？":"成员详情"}</h2>
       <button disabled={busy} aria-label="关闭" onClick={close}><X size={19}/></button></header>
-    {!target?<><p>{data.paused?"有剩余名额时，任何邮箱都可以注册。":"暂停后不再接受新账号。已注册用户仍可验证邮箱、登录和找回密码。"}</p>
+    {!target?<><p>{data.paused?"有剩余名额时，任何邮箱都可以注册。":"暂停后不再接受新账号。已有账号仍可登录。"}</p>
       <footer><button disabled={busy} onClick={close}>取消</button><button className="ba-main" disabled={busy} onClick={()=>void save({type:"registration",paused:!data.paused})}>{data.paused?"确认恢复":"确认暂停"}</button></footer></>:
       <><h3>{target.name} · {roles[target.role]}</h3><p>{target.email}</p>
       {logout?<><p>该成员的 {target.devices} 个有效会话将失效，下次联网需要重新登录。不会删除账号或纸页。</p>
@@ -69,7 +69,7 @@ function Editor({data,me,target,close,reload}:{data:Directory;me:Member;target:M
           <label><input type="checkbox" disabled={!grant} checked={grant&&registration} onChange={e=>setRegistration(e.target.checked)}/>暂停或恢复注册</label>
           <label><input type="checkbox" disabled={!grant} checked={grant&&sessions} onChange={e=>setSessions(e.target.checked)}/>结束普通成员的登录会话</label>
         </fieldset>}
-        {!target.verified&&<p>完成邮箱验证后，才可授予管理员权限。</p>}
+        {!target.verified&&<p>这是邮箱未验证的账号。本轮不得授予额外管理员权限，所有者仍可结束其会话。</p>}
         <footer>{canLogout&&<button className="ba-warn" disabled={busy} onClick={()=>confirmLogout(true)}><LogOut size={15}/>结束会话</button>}
           {canEdit?<button className="ba-main" disabled={busy||!changed} onClick={()=>void save({type:"permissions",target:target.id,rights:grant?{sessions,registration}:null})}>{grant?"保存权限":"撤销权限"}</button>:<button onClick={close}>关闭</button>}</footer></>}
       </>}
@@ -110,7 +110,7 @@ export function AdminPage({userId,onBack,onFeedback}:{userId:string;onBack?:()=>
   },[load,editor]);
   const me=data?.users.find(u=>u.id===userId);
   const verified=data?.users.filter(u=>u.verified).length??0;
-  const reserved=data?.users.filter(u=>u.reservedUntil).length??0;
+  const active=data?.users.length??0;
   const members=data?.users.filter(u=>(filter===options[0]||state(u)===filter||(filter==="管理团队"&&u.role!=="member"))&&
     (u.name+" "+u.email).toLowerCase().includes(query.trim().toLowerCase()));
   return <main className="ba">
@@ -125,11 +125,11 @@ export function AdminPage({userId,onBack,onFeedback}:{userId:string;onBack?:()=>
       {!data&&busy&&<p role="status">正在核对权限…</p>}
       {data&&me&&members&&<>
         <section className="ba-capacity" aria-label="内测名额">
-          <div className="ba-lead"><div><span>剩余名额</span><strong>{data.limit-verified-reserved}</strong><small> / {data.limit}</small></div>
+          <div className="ba-lead"><div><span>剩余名额</span><strong>{data.limit-active}</strong><small> / {data.limit}</small></div>
           <div className="ba-gate"><span className={data.paused?"ba-paused":""}>{data.paused?"注册已暂停":"注册开放中"}</span>
           {(me.role==="owner"||me.registration)&&<button onClick={()=>edit(null)} disabled={busy}>{data.paused?<Play size={14}/>:<Pause size={14}/>}{data.paused?"恢复注册":"暂停注册"}</button>}</div></div>
-          <div className="ba-meter" aria-hidden="true">{Array.from({length:data.limit},(_,i)=><i key={i} data-state={i<verified?"used":i<verified+reserved?"held":"free"}/>)}</div>
-          <div className="ba-legend"><span>已验证 <b>{verified}</b></span><span>待验证 <b>{reserved}</b></span><small>未验证名额保留 30 分钟</small></div>
+          <div className="ba-meter" aria-hidden="true">{Array.from({length:data.limit},(_,i)=><i key={i} data-state={i<active?"used":"free"}/>)}</div>
+          <div className="ba-legend"><span>注册账号 <b>{active}</b></span><span>邮箱已验证 <b>{verified}</b></span><small>未验证邮箱也占用一个名额</small></div>
         </section>
         <div className="ba-tabs"><button aria-pressed={!history} onClick={()=>showHistory(false)}>成员名单 <b>{data.users.length}</b></button>
           {me.role==="owner"&&<button aria-pressed={history} onClick={()=>showHistory(true)}><History size={16}/>操作记录</button>}</div>
@@ -146,7 +146,7 @@ export function AdminPage({userId,onBack,onFeedback}:{userId:string;onBack?:()=>
               <span>{roles[u.role]}</span><span className={u.verified?"ba-verified":""}>{state(u)}</span><time>{date(u.createdAt)}</time><span>{u.devices}</span><ChevronRight size={17}/></button>)}
             {!members.length&&<p>没有符合条件的成员</p>}
           </section>
-          <p className="ba-foot">显示 {members.length} / {data.users.length} 个账号 · 已过期的未验证账号不占名额</p></>}
+          <p className="ba-foot">显示 {members.length} / {data.users.length} 个账号 · 邮箱未验证不代表账号停用</p></>}
         {editor!==undefined&&<Editor data={data} me={me} target={editor} close={()=>edit(undefined)} reload={()=>void load()}/>}
       </>}
     </div>
