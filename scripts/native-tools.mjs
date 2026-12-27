@@ -9,7 +9,7 @@ export function nativeEnvironment(channel='preview'){
   const environment={...process.env,
     ...(cargoHome?{CARGO_HOME:cargoHome,RUSTUP_HOME:process.env.RUSTUP_HOME||resolve(tools,'rustup')}:{}),
     PATH:[...(cargoHome?[resolve(cargoHome,'bin')]:[]),process.env.PATH||''].join(delimiter),
-    CARGO_TARGET_DIR:resolve(tools,'builds',channel),
+    CARGO_TARGET_DIR:resolve(tools,'builds',channel==='beta-cloud'?'beta':channel),
   };
   // Cargo/Rustup do not automatically honor Windows' already-configured local
   // proxy. Reuse it for this build process only; never change system settings.

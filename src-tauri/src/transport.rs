@@ -5,17 +5,21 @@ use serde_json::Value;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri_plugin_keyring_store::KeyringStore;
 
-#[cfg(all(feature = "local-preview", feature = "local-beta"))]
+#[cfg(any(all(feature = "local-preview",feature = "local-beta"),all(feature = "local-preview",feature = "remote-beta"),all(feature = "local-beta",feature = "remote-beta")))]
 compile_error!("Choose a single local client channel");
 
-pub const API_ORIGIN: &str = if cfg!(feature = "local-beta") {
+pub const API_ORIGIN: &str = if cfg!(feature = "remote-beta") {
+    "https://beta.zhishangwall.cn"
+} else if cfg!(feature = "local-beta") {
     "http://127.0.0.1:5190"
 } else if cfg!(feature = "local-preview") {
     "http://127.0.0.1:5180"
 } else {
     "https://zhishangwall.cn"
 };
-const COOKIE_NAME: &str = if cfg!(feature = "local-beta") {
+const COOKIE_NAME: &str = if cfg!(feature = "remote-beta") {
+    "__Secure-paper-beta-020.session_token"
+} else if cfg!(feature = "local-beta") {
     "paper-beta-020.session_token"
 } else if cfg!(feature = "local-preview") {
     "paper-accounts-preview.session_token"
@@ -61,7 +65,8 @@ fn unix_time() -> u64 {
 }
 
 pub fn allowed_request(method: &str, path: &str) -> bool {
-    if cfg!(feature = "local-beta") {
+    if cfg!(any(feature = "local-beta",feature = "remote-beta")) {
+        if cfg!(feature="remote-beta") && matches!(path,"/api/auth/sign-up/email"|"/api/auth/delete-user"){return false;}
         if matches!(path, "/api/auth/send-verification-email" | "/api/auth/request-password-reset" | "/api/auth/reset-password") { return false; }
         if method == "GET" && matches!(path, "/api/beta/access" | "/api/beta/admin") { return true; }
         if method == "GET" {
@@ -123,7 +128,7 @@ impl Transport {
     pub fn new(service: &str) -> Result<Self, Failure> {
         // Separate application IDs prevent a preview package from sharing either
         // OS credentials or WebView storage with the future production client.
-        if cfg!(feature = "local-preview") != service.ends_with(".preview") || cfg!(feature = "local-beta") != service.ends_with(".beta") {
+        if cfg!(feature = "local-preview") != service.ends_with(".preview") || cfg!(feature = "local-beta") != service.ends_with(".beta") || cfg!(feature = "remote-beta") != service.ends_with(".beta.cloud") {
             return Err(Failure::new("configuration"));
         }
         let client = Client::builder()
@@ -295,9 +300,9 @@ mod tests {
     }
     #[test]
     fn beta_routes_are_channel_bound_and_query_limited() {
-        assert_eq!(allowed_request("POST", "/api/beta/feedback"), cfg!(feature="local-beta"));
-        assert_eq!(allowed_request("POST", "/api/auth/request-password-reset"), !cfg!(feature="local-beta"));
-        assert_eq!(allowed_request("GET", "/api/beta/feedback/inbox?page=1"), cfg!(feature="local-beta"));
+        assert_eq!(allowed_request("POST", "/api/beta/feedback"), cfg!(any(feature="local-beta",feature="remote-beta")));
+        assert_eq!(allowed_request("POST", "/api/auth/request-password-reset"), !cfg!(any(feature="local-beta",feature="remote-beta")));
+        assert_eq!(allowed_request("GET", "/api/beta/feedback/inbox?page=1"), cfg!(any(feature="local-beta",feature="remote-beta")));
         assert!(!allowed_request("GET", "/api/beta/feedback/inbox?page=1&token=bad"));
         assert!(!allowed_request("GET", "/api/beta/feedback/inbox?page=10001"));
         assert!(!allowed_request("GET", "/api/beta/feedback/inbox?page=0"));

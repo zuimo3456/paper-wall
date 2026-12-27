@@ -2,20 +2,20 @@ import {cpSync,existsSync,readFileSync,writeFileSync,mkdirSync,copyFileSync} fro
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {root,androidEnvironment} from './native-tools.mjs';
-const preview=process.argv.includes('--preview'),personal=process.argv.includes('--personal'),beta=process.argv.includes('--beta');
-if([preview,personal,beta].filter(Boolean).length>1)throw new Error('Choose one Android channel.');
-const channel=beta?'beta':preview?'preview':personal?'personal':'production',env=androidEnvironment(channel);
+const preview=process.argv.includes('--preview'),personal=process.argv.includes('--personal'),beta=process.argv.includes('--beta'),betaCloud=process.argv.includes('--beta-cloud');
+if([preview,personal,beta,betaCloud].filter(Boolean).length>1)throw new Error('Choose one Android channel.');
+const channel=betaCloud?'beta-cloud':beta?'beta':preview?'preview':personal?'personal':'production',env=androidEnvironment(channel);
 const project=resolve(root,'src-tauri/gen/android');
 const app=readFileSync(resolve(project,'app/build.gradle.kts'),'utf8');
-const identifier=beta?'cn.zhishangwall.paper.beta':preview?'cn.zhishangwall.paper.preview':personal?'cn.zhishangwall.paper.personal':'cn.zhishangwall.paper';
+const identifier=betaCloud?'cn.zhishangwall.paper.beta.cloud':beta?'cn.zhishangwall.paper.beta':preview?'cn.zhishangwall.paper.preview':personal?'cn.zhishangwall.paper.personal':'cn.zhishangwall.paper';
 if(!app.includes(`applicationId = "${identifier}"`)||!app.includes(`namespace = "${identifier}"`))throw new Error('Generated Android project belongs to another channel. Initialize the correct project before building.');
 if(!app.includes('ndkVersion ='))writeFileSync(resolve(project,'app/build.gradle.kts'),app.replace('    compileSdk = 37','    compileSdk = 37\n    ndkVersion = "30.0.16248370"'));
 // The private daily-use build uses HTTPS only, even with development signing.
-if(personal||beta){
+if(personal||beta||betaCloud){
   // Include adaptive launcher layers as well as the legacy bitmap densities.
   cpSync(resolve(root,'src-tauri/icons/android'),resolve(project,'app/src/main/res'),{recursive:true});
   const path=resolve(project,'app/build.gradle.kts'),source=readFileSync(path,'utf8');
-  if(personal)writeFileSync(path,source.replaceAll('manifestPlaceholders["usesCleartextTraffic"] = "true"','manifestPlaceholders["usesCleartextTraffic"] = "false"'));
+  if(personal||betaCloud)writeFileSync(path,source.replaceAll('manifestPlaceholders["usesCleartextTraffic"] = "true"','manifestPlaceholders["usesCleartextTraffic"] = "false"'));
 }
 const wrapper=resolve(project,'gradle/wrapper/gradle-wrapper.properties');
 let properties=readFileSync(wrapper,'utf8');

@@ -10,9 +10,10 @@ const kinds=[...((process.argv.includes("--windows")||process.argv.includes("--a
 if(!kinds.length)throw Error("Choose --windows, --android, or --all.");
 const parent=resolve(process.env.LOCALAPPDATA,"PaperWall/development-tools/client-sources");
 const git=spawnSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8",windowsHide:true});
+const cloud=process.argv.includes("--cloud"),channel=cloud?"beta-cloud":"beta",flag=cloud?"--beta-cloud":"--beta";
 const stamp=new Date().toISOString().replace(/[:.]/g,"-");
 async function build(kind){
-  const snapshot=resolve(parent,`beta-${kind}-${stamp}`);
+  const snapshot=resolve(parent,`${channel}-${kind}-${stamp}`);
   if(!snapshot.startsWith(parent+sep)||existsSync(snapshot))throw Error("Snapshot must be new and inside the managed development directory.");
   mkdirSync(snapshot,{recursive:true});const hashes={};
   function copy(source,target){mkdirSync(target,{recursive:true});for(const entry of readdirSync(source,{withFileTypes:true})){
@@ -26,17 +27,17 @@ async function build(kind){
   for(const d of ["app","lib","accounts-web","public","scripts","src-tauri"])copy(resolve(root,d),resolve(snapshot,d));
   for(const f of ["package.json","package-lock.json","vite.native.config.ts","tsconfig.json","portable-env.d.ts"]){copyFileSync(resolve(root,f),resolve(snapshot,f));hashes[f]=createHash("sha256").update(readFileSync(resolve(root,f))).digest("hex");}
   symlinkSync(resolve(root,"node_modules"),resolve(snapshot,"node_modules"),"junction");
-  const manifest={createdAt:new Date().toISOString(),snapshot,sourceCommit:git.stdout?.trim(),channel:"beta",applicationId:"cn.zhishangwall.paper.beta",apiOrigin:"http://127.0.0.1:5190",containsUserData:false,hashes};
+  const manifest={createdAt:new Date().toISOString(),snapshot,sourceCommit:git.stdout?.trim(),channel,applicationId:cloud?"cn.zhishangwall.paper.beta.cloud":"cn.zhishangwall.paper.beta",apiOrigin:cloud?"https://beta.zhishangwall.cn":"http://127.0.0.1:5190",containsUserData:false,hashes};
   writeFileSync(resolve(snapshot,"source-manifest.json"),JSON.stringify(manifest,null,2)+"\n");
   console.log(`${kind} private Beta source snapshot: ${snapshot}; ${Object.keys(hashes).length} files.`);
   async function run(script,args){const code=await new Promise((done,reject)=>{const child=spawn(process.execPath,[resolve(snapshot,"scripts",script),...args],{cwd:snapshot,stdio:"inherit",windowsHide:true});child.on("error",reject);child.on("exit",done);});if(code!==0)throw Error(`${kind} ${script}: exit ${code}; retained ${snapshot}`);}
-  if(kind==="android")await run("native-android.mjs",["init","--ci","--skip-targets-install","--beta"]);
-  await run("build-native-client.mjs",["--beta",...(kind==="android"?["--android"]:[])]);
-  const from=resolve(snapshot,"outputs/clients",`${kind}-beta`),dest=resolve(root,"outputs/clients",`${kind}-beta`);
+  if(kind==="android")await run("native-android.mjs",["init","--ci","--skip-targets-install",flag]);
+  await run("build-native-client.mjs",[flag,...(kind==="android"?["--android"]:[])]);
+  const from=resolve(snapshot,"outputs/clients",`${kind}-${channel}`),dest=resolve(root,"outputs/clients",`${kind}-${channel}`);
   mkdirSync(dest,{recursive:true});for(const f of readdirSync(from,{withFileTypes:true}))if(f.isFile())copyFileSync(resolve(from,f.name),resolve(dest,f.name));
   copyFileSync(resolve(snapshot,"source-manifest.json"),resolve(dest,"source-manifest.json"));
   const reportFile=resolve(dest,"build-report.json"),report=JSON.parse(readFileSync(reportFile,"utf8"));
-  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope="Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
+  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope=cloud?"Private owner-only cloud Beta candidate; registration closed; manual device acceptance pending":"Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
   writeFileSync(reportFile,JSON.stringify(report,null,2)+"\n");console.log(`Collected ${kind} Beta candidate: ${report.installer}`);
 }
 const results=await Promise.allSettled(kinds.map(build));for(const result of results)if(result.status==="rejected")console.error(result.reason);if(results.some(r=>r.status==="rejected"))process.exitCode=1;

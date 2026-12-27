@@ -6,7 +6,7 @@ import {apiFetch} from "./transport";
 
 type Rights={registration:boolean;sessions:boolean};
 type Member=Rights&{id:string;name:string;email:string;createdAt:string;verified:boolean;role:"owner"|"admin"|"member";devices:number;reservedUntil:string|null};
-type Directory={id:string;revision:number;paused:boolean;limit:number;users:Member[];
+type Directory={id:string;revision:number;paused:boolean;privateOnly?:boolean;limit:number;users:Member[];
   events:{seq:string;actor:string|null;subject:string|null;createdAt:string;action:string}[]};
 type Command={type:"registration";paused:boolean}|{type:"logout";target:string}|{type:"permissions";target:string;rights:Rights|null};
 const roles={owner:"所有者",admin:"管理员",member:"成员"};
@@ -126,8 +126,8 @@ export function AdminPage({userId,onBack,onFeedback}:{userId:string;onBack?:()=>
       {data&&me&&members&&<>
         <section className="ba-capacity" aria-label="内测名额">
           <div className="ba-lead"><div><span>剩余名额</span><strong>{data.limit-active}</strong><small> / {data.limit}</small></div>
-          <div className="ba-gate"><span className={data.paused?"ba-paused":""}>{data.paused?"注册已暂停":"注册开放中"}</span>
-          {(me.role==="owner"||me.registration)&&<button onClick={()=>edit(null)} disabled={busy}>{data.paused?<Play size={14}/>:<Pause size={14}/>}{data.paused?"恢复注册":"暂停注册"}</button>}</div></div>
+          <div className="ba-gate"><span className={data.paused?"ba-paused":""}>{data.privateOnly?"本人私有内测 · 不开放":data.paused?"注册已暂停":"注册开放中"}</span>
+          {!data.privateOnly&&(me.role==="owner"||me.registration)&&<button onClick={()=>edit(null)} disabled={busy}>{data.paused?<Play size={14}/>:<Pause size={14}/>}{data.paused?"恢复注册":"暂停注册"}</button>}</div></div>
           <div className="ba-meter" aria-hidden="true">{Array.from({length:data.limit},(_,i)=><i key={i} data-state={i<active?"used":"free"}/>)}</div>
           <div className="ba-legend"><span>注册账号 <b>{active}</b></span><span>邮箱已验证 <b>{verified}</b></span><small>未验证邮箱也占用一个名额</small></div>
         </section>

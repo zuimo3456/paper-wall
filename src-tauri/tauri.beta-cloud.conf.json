@@ -1,0 +1,7 @@
+{
+  "productName":"纸上云内测",
+  "version":"0.2.0",
+  "identifier":"cn.zhishangwall.paper.beta.cloud",
+  "app":{"windows":[{"label":"main","title":"纸上 · Beta 本人云内测","width":1200,"height":820,"minWidth":360,"minHeight":560,"create":false}]},
+  "bundle":{"active":true,"targets":["nsis"],"android":{"minSdkVersion":24}}
+}
