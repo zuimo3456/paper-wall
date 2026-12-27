@@ -66,7 +66,7 @@ fn unix_time() -> u64 {
 
 pub fn allowed_request(method: &str, path: &str) -> bool {
     if cfg!(any(feature = "local-beta",feature = "remote-beta")) {
-        if cfg!(feature="remote-beta") && matches!(path,"/api/auth/sign-up/email"|"/api/auth/delete-user"){return false;}
+        // The Beta server enforces the active registration policy and owner protection.
         if matches!(path, "/api/auth/send-verification-email" | "/api/auth/request-password-reset" | "/api/auth/reset-password") { return false; }
         if method == "GET" && matches!(path, "/api/beta/access" | "/api/beta/admin") { return true; }
         if method == "GET" {
@@ -300,6 +300,8 @@ mod tests {
     }
     #[test]
     fn beta_routes_are_channel_bound_and_query_limited() {
+        assert!(allowed_request("POST", "/api/auth/sign-up/email"));
+        assert!(!allowed_request("GET", "/api/auth/sign-up/email"));
         assert_eq!(allowed_request("POST", "/api/beta/feedback"), cfg!(any(feature="local-beta",feature="remote-beta")));
         assert_eq!(allowed_request("POST", "/api/auth/request-password-reset"), !cfg!(any(feature="local-beta",feature="remote-beta")));
         assert_eq!(allowed_request("GET", "/api/beta/feedback/inbox?page=1"), cfg!(any(feature="local-beta",feature="remote-beta")));

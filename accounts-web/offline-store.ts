@@ -2,7 +2,7 @@ import {eraseDrafts} from "../lib/editor-drafts.ts";
 import type {SavedItem, WallItem} from "../lib/wall-model";
 
 export type CachedUser = {id:string; name:string; email:string; emailVerified:boolean};
-export type CachedRuntime = {stage:"local-preview"|"controlled"|"owner-only"|"beta-private"; emailMode:"local-preview"|"disabled"|"ses"; accountOperationsEnabled:boolean; paperZones?:boolean; inviteOnly?:boolean; beta?:{limit:number;remaining:number;paused?:boolean;privateOnly?:boolean}; icpNumber?:string};
+export type CachedRuntime = {stage:"local-preview"|"controlled"|"owner-only"|"beta-private"|"beta-community"; emailMode:"local-preview"|"disabled"|"ses"; accountOperationsEnabled:boolean; paperZones?:boolean; inviteOnly?:boolean; beta?:{limit:number;remaining:number;paused?:boolean;privateOnly?:boolean;community?:boolean}; icpNumber?:string};
 export type CachedIdentity = {user:CachedUser; runtime:CachedRuntime};
 export type Change = {afterPaper?:string; token:string; item:WallItem; base?:WallItem; baseRevision:number; localRevision:number; updatedAt:number};
 export type Conflict = {token:string; local:WallItem; remote:SavedItem|null};

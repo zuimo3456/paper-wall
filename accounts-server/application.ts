@@ -31,8 +31,10 @@ const {runtime,pool,secret,mail}=options;
 const {baseURL,origin}=runtime;
 const {inviteGate:gate,beta}=options;
 const privateBeta=runtime.stage==="beta-private";
-if(privateBeta&&!beta)throw Error("Private Beta requires its dedicated policies.");
-if(beta&&(gate||mail.mode!=="disabled"||!(privateBeta?process.env.NODE_ENV==="production":runtime.stage==="local-preview"&&process.env.NODE_ENV!=="production"))){
+const community=runtime.stage==="beta-community";
+if(community&&(!beta?.admin||!beta.feedback))throw Error("Community Beta requires owner controls and feedback.");
+if((privateBeta||community)&&!beta)throw Error("Private Beta requires its dedicated policies.");
+if(beta&&(gate||mail.mode!=="disabled"||!((privateBeta||community)?process.env.NODE_ENV==="production":runtime.stage==="local-preview"&&process.env.NODE_ENV!=="production"))){
   throw new Error("Beta requires a dedicated local preview or private production service without an invitation gate.");
 }
 if(gate&&(runtime.stage!=="local-preview"||mail.mode!=="local-preview"))throw new Error("Invitations require isolated local mail.");
@@ -46,6 +48,12 @@ const owner=runtime.stage==="owner-only"||runtime.stage==="beta-private"?await p
    WHERE u.id=$1 AND ($2 OR u."emailVerified") AND a."providerId"='credential' AND a.password IS NOT NULL
    AND (SELECT count(*) FROM "user")=1`,[runtime.ownerId,privateBeta]):null;
 if(privateBeta){const check=await pool.query("SELECT owner_id,paused FROM beta_control");if(check.rowCount!==1||check.rows[0].owner_id!==runtime.ownerId||!check.rows[0].paused)throw Error("Private Beta owner and closed registration must be provisioned before startup.");}
+if(runtime.stage==="beta-community"){
+  const check=await pool.query(`SELECT 1 FROM beta_control c JOIN "user" u ON c.owner_id=u.id
+    JOIN account a ON a."userId"=u.id JOIN beta_seats b ON b.user_id=u.id
+    WHERE c.owner_id=$1 AND a."providerId"='credential' AND a.password IS NOT NULL`,[runtime.ownerId]);
+  if(check.rowCount!==1)throw Error("Existing Beta owner account and seat required.");
+}
 if(owner&&owner.rowCount!==1)throw new Error("The sole owner account must be provisioned before startup.");
 await pool.query(`CREATE TABLE IF NOT EXISTS private_wall_items (
   user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
@@ -89,9 +97,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!["GET","HEAD"].includes(method)){json(res,405,{error:"不支持此请求方式"});return;}
     json(res,200,{stage:runtime.stage,emailMode:mail.mode,accountOperationsEnabled:runtime.stage!=="controlled",
       ...(gate?{inviteOnly:true}:{}),
-      ...(beta?{beta:{...await beta.capacity(pool),...(privateBeta?{paused:true,privateOnly:true}:{})}}:{}),
+      ...(beta?{beta:{...await beta.capacity(pool),...(privateBeta?{paused:true,privateOnly:true}:community?{community:true}:{})}}:{}),
       ...(runtime.stage!=="controlled"?{paperZones:true}:{}),
-      ...(runtime.stage==="owner-only"||runtime.stage==="beta-private"?{icpNumber:runtime.icpNumber}:{})});return;
+      ...(runtime.stage==="owner-only"||runtime.stage==="beta-private"||runtime.stage==="beta-community"?{icpNumber:runtime.icpNumber}:{})});return;
   }
   const headers=fromNodeHeaders(req.headers);headers.set("x-paper-client-ip",trustedClientIP(req.headers,req.socket.remoteAddress,runtime));
   if(url.pathname==="/api/beta/feedback"||url.pathname==="/api/beta/feedback/inbox"||url.pathname==="/api/beta/feedback/import"){
@@ -155,17 +163,21 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(beta&&endpoint==="sign-up/email"){
       let submitted:unknown;try{submitted=JSON.parse(body!.toString("utf8"));}catch{submitted=null;}
       if(!submitted||typeof submitted!=="object"||Array.isArray(submitted)||Object.keys(submitted).some(key=>!["name","email","password","callbackURL","rememberMe"].includes(key))){json(res,400,{error:"注册信息格式不正确"});return;}
-      const signup=true;
+      if(community){
+        const form=submitted as Record<string,unknown>;
+        if(typeof form.name!=="string"||!form.name.trim()||form.name.length>120||typeof form.email!=="string"||form.email.length>254||"callbackURL" in form){
+          json(res,400,{error:"请核对注册昵称和邮箱。"});return;
+        }
+      }
       function full(){json(res,409,{code:"BETA_FULL"});}
       async function unavailable(){
         const state=await beta!.capacity(pool);
-        if(signup&&state.paused){json(res,409,{code:"BETA_PAUSED"});return true;}
+        if(state.paused){json(res,409,{code:"BETA_PAUSED"});return true;}
         if(!state.remaining){full();return true;}
         return false;
       }
-      if(signup&&await unavailable())return;
-      // A reservation may expire, or another transaction may acquire the
-      // final seat between the availability preview and the database write.
+      if(await unavailable())return;
+      // Concurrent signups may acquire the final seat after the availability check.
       let response:Response;
       try{
         response=await auth.handler(new Request(url,{method,headers,...(body?{body:new Uint8Array(body)}:{})}));
@@ -173,7 +185,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
         if(await unavailable())return;
         throw e;
       }
-      const admissionRejected=signup&&response.status===422&&((await response.clone().json().catch(()=>null)) as {code?:string}|null)?.code==="FAILED_TO_CREATE_USER";
+      const admissionRejected=response.status===422&&((await response.clone().json().catch(()=>null)) as {code?:string}|null)?.code==="FAILED_TO_CREATE_USER";
       if((admissionRejected||response.status>=500)&&await unavailable())return;
       await respond(res,response);return;
     }
@@ -184,6 +196,10 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       await respond(res,response);return;
     }
     if(endpoint==="delete-user"){
+      if(runtime.stage==="beta-community"){
+        const current=await auth.api.getSession({headers});
+        if(!current||current.user.id===runtime.ownerId){json(res,403,{error:"内测所有者账号不能自行注销。"});return;}
+      }
       let input;try{input=JSON.parse(body!.toString("utf8"));}catch{json(res,400,{error:"无法识别提交内容"});return;}
       if(typeof input?.password!=="string"||!input.password||input.confirmation!=="注销"){
         json(res,400,{code:"DELETE_CONFIRMATION_REQUIRED",error:"请填写当前密码，并输入“注销”确认。"});return;
@@ -225,7 +241,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!result.rowCount){json(res,409,{error:"内容已更新或不属于当前账号，请刷新后重试。"});return;}
     json(res,200,{item:{...item,revision:result.rows[0].revision,updatedAt}});return;
   }
-  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:beta?(privateBeta?"private-beta-020":"local-beta-020"):runtime.stage==="controlled"?"controlled-candidate":runtime.stage==="owner-only"?"owner-only":"local-account-preview",emailMode:mail.mode,emailVerificationRequired:!beta});return;}
+  if(url.pathname==="/healthz"){await pool.query("SELECT 1");json(res,200,{ok:true,mode:beta?(privateBeta?"private-beta-020":community?"community-beta-022":"local-beta-020"):runtime.stage==="controlled"?"controlled-candidate":runtime.stage==="owner-only"?"owner-only":"local-account-preview",emailMode:mail.mode,emailVerificationRequired:!beta});return;}
   if(url.pathname.startsWith("/api/")){json(res,404,{error:"接口不存在"});return;}
   if(!["GET","HEAD"].includes(method)){json(res,405,{error:"不支持此请求方式"});return;}
   let pathname;try{pathname=decodeURIComponent(url.pathname);}catch{json(res,400,{error:"路径无效"});return;}

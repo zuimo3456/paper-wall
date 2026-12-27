@@ -15,17 +15,17 @@ const date=(input:string)=>format.format(new Date(input));
 const state=(u:Member)=>u.verified?"邮箱已验证":"邮箱未验证";
 const options=["全部状态","邮箱已验证","邮箱未验证","管理团队"];
 
-export function AdminEntry({userId,onNavigate}:{userId:string;onNavigate?:(page:"admin"|"feedback")=>void}){
+export function AdminEntry({userId,onNavigate,onOwner}:{onOwner:(owner:boolean)=>void;userId:string;onNavigate?:(page:"admin"|"feedback")=>void}){
   const [owner,setOwner]=useState<boolean|null>(null);
   useEffect(()=>{
     const ctrl=new AbortController();
     apiFetch("/api/beta/access",{cache:"no-store",signal:ctrl.signal}).then(async r=>{
       if(!r.ok)return;
       const data=await r.json() as {id:string;allowed:boolean;owner:boolean};
-      if(data.id===userId&&data.allowed)setOwner(data.owner);
+      if(data.id===userId){onOwner(data.owner);if(data.allowed)setOwner(data.owner);}
     }).catch(()=>{});
     return ()=>ctrl.abort();
-  },[userId]);
+  },[userId,onOwner]);
   if(owner===null)return null;
   if(onNavigate)return <><button className="ba-entry" onClick={()=>onNavigate("admin")}><ShieldCheck size={19}/>用户管理 <small>{owner?"所有者":"管理员"}</small><ArrowUpRight size={17}/></button>{owner&&<button className="ba-entry" onClick={()=>onNavigate("feedback")}><MessageSquare size={19}/>内测反馈 <small>仅所有者</small><ArrowUpRight size={17}/></button>}</>;
   return <><a href="/admin" target="_blank" rel="noopener noreferrer" className="ba-entry">

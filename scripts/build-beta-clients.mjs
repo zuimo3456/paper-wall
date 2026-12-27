@@ -37,7 +37,7 @@ async function build(kind){
   mkdirSync(dest,{recursive:true});for(const f of readdirSync(from,{withFileTypes:true}))if(f.isFile())copyFileSync(resolve(from,f.name),resolve(dest,f.name));
   copyFileSync(resolve(snapshot,"source-manifest.json"),resolve(dest,"source-manifest.json"));
   const reportFile=resolve(dest,"build-report.json"),report=JSON.parse(readFileSync(reportFile,"utf8"));
-  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope=cloud?"Private owner-only cloud Beta candidate; registration closed; manual device acceptance pending":"Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
+  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope=cloud?"Feedback cloud Beta candidate; registration controlled by server; manual device acceptance pending":"Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
   writeFileSync(reportFile,JSON.stringify(report,null,2)+"\n");console.log(`Collected ${kind} Beta candidate: ${report.installer}`);
 }
 const results=await Promise.allSettled(kinds.map(build));for(const result of results)if(result.status==="rejected")console.error(result.reason);if(results.some(r=>r.status==="rejected"))process.exitCode=1;
