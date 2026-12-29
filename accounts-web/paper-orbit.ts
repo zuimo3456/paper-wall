@@ -3,7 +3,8 @@ import {createCorona} from "./corona";
 // A stack of leaves swept around a closed curve. Each blade has its own
 // local frame; only the four corners are transformed on the CPU.
 type V = [number,number,number];
-type Leaf = {corners:V[];depth:number;angle:number;normal:V};
+type Leaf = {corners:V[];depth:number;angle:number;normal:V;half?:-1|1};
+export type PaperEdition = {fragment:string;duration:number};
 const {sin,cos,PI}=Math;
 const N=176;
 const blend=(a:number,b:number,u:number)=>a+(b-a)*u;
@@ -13,26 +14,48 @@ const turn=([x,y,z]:V,p:number,q:number,r:number):V=>{
   const c=x*cos(q)+b*sin(q);
   return [c*cos(r)-a*sin(r),c*sin(r)+a*cos(r),b*cos(q)-x*sin(q)];
 };
-function geometry(time:number,x:number,y:number,mix:number[],intro:number){
+function geometry(time:number,x:number,y:number,mix:number[],intro:number,pleated:boolean){
   const [helix,bloom,eclipse]=mix;
   const unfurl=1-helix*helix-bloom*bloom-eclipse*eclipse;
   const p=.68*helix+.28*bloom+1.08*eclipse+.105*sin(time*.34)+y;
   const q=.31*cos(time*.25)+x;
-  const r=-.44+.12*sin(time*.29)+.3*eclipse+.72*(1-intro);
+  const open=pleated?1-Math.pow(1-intro,3):intro;
+  const r=-.44+.12*sin(time*.29)+.3*eclipse+.72*(1-open);
+  // Two ends of a fan separate, then meet at the far side of the loop.
+  const t=Math.min(1,intro/.92);
+  const spread=pleated?.115+.885*t*t*(6+t*(-8+3*t)):1;
   const leaves:Leaf[]=[];
   for(let i=0;i<N;i++){
-    const a=2*PI*i/N, s=sin(a),c=cos(a);
+    const rest=2*PI*i/N;
+    const a=PI+(rest-PI)*spread, s=sin(a),c=cos(a);
     const lobe=cos(3*a-time*.36),pulse=sin(2*a+time*.4);
     const radius=1.03+helix*.085*pulse+bloom*.24*lobe+eclipse*.055*cos(4*a);
     const z=helix*.34*pulse+bloom*.23*sin(3*a-time*.36)+eclipse*.13*sin(2*a-time*.42);
     const twist=helix*(1.5*a+.46*sin(time*.68)+.57)+bloom*(2*a-.74*sin(time*.44))+eclipse*(.5*a+.84*sin(time*.32));
     const w=(.58*helix+(.39+.1*lobe)*bloom+.73*eclipse)*(1-.52*unfurl);
     const h=(.255*helix+.34*bloom+.16*eclipse)*(1-.48*unfurl);
-    const opening=(1-intro)*(.16+.08*cos(2*a));
-    const center=turn([c*(radius+opening),s*(radius+opening),z],p,q,r);
+    const opening=pleated?0:(1-intro)*(.16+.08*cos(2*a));
+    const center=turn([c*(radius+opening)+1-spread,s*(radius+opening),z],p,q,r);
     const u=turn([c*cos(twist),s*cos(twist),sin(twist)],p,q,r);
     const v=turn([-c*sin(twist),-s*sin(twist),cos(twist)],p,q,r);
     const normal=turn([-s,c,0],p,q,r);
+    if(pleated){
+      // Both wings share the same spine. Rotating their tangents and normals
+      // preserves the sheet width as the crease relaxes along the fan.
+      const delay=.42*Math.abs(rest-PI)/PI;
+      const phase=Math.min(1,Math.max(0,(intro-delay)/.58));
+      const fold=.074+.025*sin(3*a+time*.37)+.92*(1-phase)**3*(1+3*phase)-.085*sin(PI*phase)**2;
+      const cf=cos(fold),sf=sin(fold);
+      const ridge0=along(center,v,-h),ridge1=along(center,v,h);
+      for(const half of [-1,1] as const){
+        const wing=along([u[0]*cf,u[1]*cf,u[2]*cf],normal,-half*sf);
+        const face=along([normal[0]*cf,normal[1]*cf,normal[2]*cf],u,half*sf);
+        const edge0=along(ridge0,wing,half*w),edge1=along(ridge1,wing,half*w);
+        const corners=half<0?[edge0,ridge0,ridge1,edge1]:[ridge0,edge0,edge1,ridge1];
+        leaves.push({corners,depth:(edge0[2]+ridge1[2])*.5,normal:face,angle:a,half});
+      }
+      continue;
+    }
     const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([j,k])=>along(along(center,u,w*j),v,h*k));
     leaves.push({corners,depth:center[2],normal,angle:a});
   }
@@ -93,11 +116,11 @@ void main(){
   color=vec4(base,1.);
 }`;
 const tint=[[1,.243,.032],[.29,.37,1],[.24,.85,.73]];
-function renderer(canvas:HTMLCanvasElement){
+function renderer(canvas:HTMLCanvasElement,edition?:PaperEdition){
   const gl=canvas.getContext("webgl2",{alpha:true,antialias:true,powerPreference:"low-power"});
   if(!gl)return null;
   const program=gl.createProgram()!;
-  for(const [kind,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]] as const){
+  for(const [kind,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,edition?.fragment??fragment]] as const){
     const shader=gl.createShader(kind)!;
     gl.shaderSource(shader,code);gl.compileShader(shader);
     gl.attachShader(program,shader);gl.deleteShader(shader);
@@ -105,12 +128,13 @@ function renderer(canvas:HTMLCanvasElement){
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return null;}
   gl.useProgram(program);
-  const vertices=new Float32Array(N*4*9);
+  const count=edition?2*N:N;
+  const vertices=new Float32Array(count*4*9);
   const buffer=gl.createBuffer(),indices=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   gl.bufferData(gl.ARRAY_BUFFER,vertices.byteLength,gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
-  const triangles=Array.from({length:N},(_,i)=>[0,1,2,0,2,3].map(j=>i*4+j)).flat();
+  const triangles=Array.from({length:count},(_,i)=>[0,1,2,0,2,3].map(j=>i*4+j)).flat();
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(triangles),gl.STATIC_DRAW);
   for(const [name,size,start] of [["pos",3,0],["coord",2,3],["face",4,5]] as const){
     const loc=gl.getAttribLocation(program,name);
@@ -121,9 +145,10 @@ function renderer(canvas:HTMLCanvasElement){
   return {
     draw(leaves:Leaf[],time:number,color:number[]){
       let k=0;
-      for(const {corners,normal,angle} of leaves)for(let j=0;j<4;j++){
+      for(const {corners,normal,angle,half} of leaves)for(let j=0;j<4;j++){
         vertices.set(corners[j],k);k+=3;
-        vertices[k++]=j===1||j===2?1:-1;vertices[k++]=j>1?1:-1;
+        const horizontal=j===1||j===2?1:-1;
+        vertices[k++]=half?(horizontal+half)*.5:horizontal;vertices[k++]=j>1?1:-1;
         vertices.set(normal,k);k+=3;vertices[k++]=angle;
       }
       gl.viewport(0,0,canvas.width,canvas.height);
@@ -155,10 +180,10 @@ function fallback(canvas:HTMLCanvasElement){
   },dispose(){}};
 }
 
-export function mountOrbit(host:HTMLElement,background:HTMLCanvasElement){
+export function mountOrbit(host:HTMLElement,background:HTMLCanvasElement,edition?:PaperEdition){
   const canvas=document.createElement("canvas");
   host.appendChild(canvas);
-  let engine=renderer(canvas);
+  let engine=renderer(canvas,edition);
   if(!engine){
     const alternate=document.createElement("canvas");
     canvas.replaceWith(alternate);
@@ -168,7 +193,8 @@ export function mountOrbit(host:HTMLElement,background:HTMLCanvasElement){
   const compact=matchMedia("(max-width: 800px)");
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   let frame=0,last=0,time=0,angle=0,tilt=0,dx=0,dy=0,target=0,paused=false,dragging=false;
-  let hoverX=0,hoverY=0,previousX=0,previousY=0,elapsed=reduced.matches?2:0;
+  const duration=edition?.duration??1.6;
+  let hoverX=0,hoverY=0,previousX=0,previousY=0,elapsed=reduced.matches?duration:0;
   const weights=[1,0,0];
   function schedule(){if(!frame&&!document.hidden)frame=requestAnimationFrame(draw);}
   const corona=createCorona(background,schedule);
@@ -183,7 +209,9 @@ export function mountOrbit(host:HTMLElement,background:HTMLCanvasElement){
     for(let i=0;i<3;i++)weights[i]=blend(weights[i],Number(i===target),smooth);
     angle=blend(angle,dx+hoverX,smooth);tilt=blend(tilt,dy+hoverY,smooth);
     const color=tint[0].map((_,c)=>weights.reduce((sum,m,i)=>sum+m*tint[i][c],0));
-    const geo=geometry(time,angle,tilt,weights,1-Math.pow(1-Math.min(1,elapsed/1.6),4));
+    if(reduced.matches)elapsed=duration;
+    const progress=Math.min(1,elapsed/duration);
+    const geo=geometry(time,angle,tilt,weights,edition?progress:1-Math.pow(1-progress,4),!!edition);
     corona?.draw(time,angle,tilt,weights,live);
     engine!.draw(geo,time,color);
     if(live||weights[target]<.9999||Math.abs(angle-dx-hoverX)+Math.abs(tilt-dy-hoverY)>.001)schedule();
@@ -218,7 +246,8 @@ export function mountOrbit(host:HTMLElement,background:HTMLCanvasElement){
   resize();
   return {
     setVariant(value:number){target=value;dx=0;dy=0;schedule();},
-    pause(value:boolean){paused=value;if(value)elapsed=2;schedule();},
+    pause(value:boolean){paused=value;if(value&&!edition)elapsed=duration;schedule();},
+    replay(){elapsed=0;dx=dy=angle=tilt=hoverX=hoverY=0;schedule();},
     dispose(){
       observer.disconnect();cancelAnimationFrame(frame);corona?.dispose();engine!.dispose();surface.remove();
       host.removeEventListener("pointerleave",leave);host.removeEventListener("pointerdown",start);host.removeEventListener("pointermove",move);host.removeEventListener("lostpointercapture",end);

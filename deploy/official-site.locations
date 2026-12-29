@@ -1,0 +1,28 @@
+# Include inside the existing HTTPS server for zhishangwall.cn only.
+location = / {
+    root /opt/paper-wall-site/current;
+    try_files /site/index.html =404;
+    expires -1;
+}
+location ^~ /site/assets/ {
+    root /opt/paper-wall-site/current;
+    try_files $uri =404;
+    expires 30d;
+    autoindex off;
+}
+location ^~ /downloads/ {
+    root /opt/paper-wall-site/current;
+    autoindex off;
+    try_files $uri =404;
+    types {
+        application/vnd.android.package-archive apk;
+        application/octet-stream exe;
+        text/plain txt;
+    }
+    default_type application/octet-stream;
+    add_header Strict-Transport-Security "max-age=86400" always;
+    add_header Content-Disposition attachment;
+    add_header X-Content-Type-Options nosniff always;
+    max_ranges 1;
+    sendfile on;
+}

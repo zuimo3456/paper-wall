@@ -12,6 +12,7 @@ import {accountAuthOptions} from "../accounts-server/auth-options.ts";
 import {configureBetaAuth,createAccountApplication} from "../accounts-server/application.ts";
 import {installBetaCapacity,betaCapacity} from "../accounts-server/beta-capacity.ts";
 import {betaAdmin} from "../accounts-server/beta-admin.ts";
+import {OfflineWall} from "../accounts-web/offline-wall.ts";
 import {betaFeedback} from "../accounts-server/beta-feedback.ts";
 const ownerId=randomBytes(16).toString("hex"),secret=randomBytes(48).toString("hex"),origin=PRIVATE_BETA_ORIGIN;
 const env={NODE_ENV:"production",ACCOUNTS_DEPLOYMENT_MODE:"beta-private",ACCOUNTS_URL:origin,DATABASE_URL:PRIVATE_BETA_DATABASE_URL,ACCOUNTS_MAIL_MODE:"disabled",BETTER_AUTH_SECRET:secret,BETA_OWNER_ID:ownerId,ACCOUNTS_ICP_NUMBER:"辽ICP备2026027770号-1"};
@@ -73,6 +74,31 @@ try{
   const memberId=member.data.user.id;
   assert.equal(member.data.user.emailVerified,false);
   const mc=member.cookies.find(s=>s.startsWith("__Secure-paper-beta-020.session_token=")).split(";")[0];
+  // Exercise the actual offline queue too. A valid Beta session is not
+  // proof of mailbox ownership. Non-Beta clients still require verification.
+  function wall(id,cookie,beta){
+    let state={version:1,items:[],changes:{},conflicts:{},lastSync:0,counter:0};
+    return new OfflineWall({accountId:id,beta,broadcast:false,online:()=>true,
+      store:{read:async()=>structuredClone(state),update:async edit=>{
+        const draft=structuredClone(state);edit(draft);state=draft;return structuredClone(state);
+      }},
+      fetcher:async(path,init)=>{
+        const r=await request(path,init.method||"GET",init.body?JSON.parse(init.body):undefined,cookie,id);
+        return Response.json(r.data,{status:r.status});
+      }});
+  }
+  const author=wall(memberId,mc,true),other=wall(ownerId,cookie,true);
+  const regular=wall(memberId,mc,false),switched=wall(memberId,cookie,true);
+  await regular.sync();assert.equal(regular.status.phase,"unauthorized");
+  await switched.sync();assert.equal(switched.status.phase,"unauthorized");
+  await author.sync();assert.equal(author.status.phase,"ready");
+  const card={id:randomUUID(),kind:"todo",note:"",createdAt:1,archivedAt:null,title:"Beta feedback test"};
+  await author.save(card,0);await author.sync();assert.equal(author.status.pending,0);
+  const secondDevice=wall(memberId,mc,true);await secondDevice.sync();
+  assert.equal((await secondDevice.read())[0]?.title,card.title);
+  await other.sync();assert.equal(other.status.phase,"ready");assert.equal((await other.read()).length,0);
+  for(const w of [author,other,regular,switched,secondDevice])w.close();
+  console.log("PASS unverified Beta session, queue upload, separate device read, owner isolation, wrong-user and non-Beta blocks");
   const inbox="/api/beta/feedback/inbox?page=1";
   assert.equal((await request(inbox,"GET",undefined,mc,memberId)).status,403);
   assert.equal((await request("/api/beta/admin","GET",undefined,mc)).status,403);
