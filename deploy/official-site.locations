@@ -1,4 +1,7 @@
 # Include inside the existing HTTPS server for zhishangwall.cn only.
+location = /personal { return 302 /; }
+location = /personal/ { return 302 /; }
+location = /index.html { return 302 /; }
 location = / {
     root /opt/paper-wall-site/current;
     try_files /site/index.html =404;

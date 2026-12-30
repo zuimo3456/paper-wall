@@ -60,6 +60,6 @@ export function Home(){
         <div>{guide.map(([title,answer])=><details key={title}><summary>{title}<Plus size={20}/></summary><p>{answer}</p></details>)}</div>
       </section>
     </main>
-    <footer><span>© 2026 paperwall</span><a href="https://beian.miit.gov.cn/" rel="noreferrer" target="_blank">辽ICP备2026027770号-1</a><a href="/personal">个人版入口 <ArrowUpRight size={14}/></a></footer>
+    <footer><span>© 2026 paperwall</span><a href="https://beian.miit.gov.cn/" rel="noreferrer" target="_blank">辽ICP备2026027770号-1</a></footer>
   </>;
 }

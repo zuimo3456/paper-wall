@@ -13,10 +13,16 @@ async function get(path,options={},expected=200){
 }
 const html=await (await get("/")).text();
 assert.equal(html,readFileSync("outputs/official-site/index.html","utf8"));
-assert(html.includes('href="https://beta.zhishangwall.cn/"')&&html.includes('href="/personal"'));
+assert(html.includes('href="https://beta.zhishangwall.cn/"')&&!html.includes('/personal')&&!html.includes("个人版入口"));
+for(const path of ["/personal","/personal/","/index.html"]){
+  const response=await get(path,{},302);
+  assert.equal(new URL(response.headers.get("location"),base).href,base+"/");
+}
+await get("/api/runtime",{},410);
 for(const name of readdirSync("outputs/official-site/assets")){
   const asset="/site/assets/"+name;
   const data=await (await get(asset)).arrayBuffer();
+  if(name.endsWith(".js"))assert(!Buffer.from(data).includes("/personal"));
   assert.equal(sha(Buffer.from(data)),sha(readFileSync("outputs/official-site/assets/"+name)));
 }
 const sums=await (await get("/downloads/SHA256SUMS.txt")).text();
@@ -46,8 +52,6 @@ for(const line of entries){
 await get("/downloads/unlisted.apk",{},404);
 await get("/site/assets/unknown.js",{},404);
 if(live){
-  assert((await (await get("/personal")).text()).includes("/assets/index-"));
-  assert.equal((await (await get("/api/runtime")).json()).stage,"owner-only");
   const beta=await (await fetch("https://beta.zhishangwall.cn/api/runtime")).json();
   assert.equal(beta.stage,"beta-community");
   assert.equal(beta.beta.limit,50);

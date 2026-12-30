@@ -9,7 +9,8 @@ const downloads=new Set(["paperwall-0.2.3-beta-android-arm64.apk","paperwall-0.2
 const mime={".html":"text/html; charset=utf-8",".js":"text/javascript",".css":"text/css",".jpg":"image/jpeg",".woff2":"font/woff2",".svg":"image/svg+xml",".txt":"text/plain",".apk":"application/vnd.android.package-archive",".exe":"application/octet-stream"};
 createServer((req,res)=>{
   const path=new URL(req.url,"http://localhost").pathname;
-  if (path==="/personal") return res.writeHead(302,{Location:"https://zhishangwall.cn/personal"}).end();
+  if (["/personal","/personal/","/index.html"].includes(path)) return res.writeHead(302,{Location:"/"}).end();
+  if (path.startsWith("/api/") || path.startsWith("/account/")) return res.writeHead(410).end();
   if (path==="/narrow") return res.writeHead(200,{"Content-Type":"text/html"}).end('<body style="margin:0;background:#242833"><iframe src="/" width="390" height="844" style="border:none"></iframe><iframe src="/" width="320" height="680" style="border:none"></iframe>');
   const download=path.startsWith("/downloads/") && downloads.has(path.slice(11));
   const file=download? resolve(files,path.slice(11)): path==="/"?resolve(site,"index.html"):

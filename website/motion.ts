@@ -1,11 +1,7 @@
 import {mountOrbit} from "../accounts-web/paper-orbit";
 import {paperFinish} from "./paper-finish";
 
-// Keep installed personal PWAs launched at their original start URL on the private app.
-if ((matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & {standalone?:boolean}).standalone)
-  && location.pathname === "/") {
-  location.replace("/personal" + location.search + location.hash);
-} else {
+function startGallery() {
   const el = <T extends HTMLElement = HTMLElement>(selector:string) => document.querySelector<T>(selector)!;
   const hero = el(".hero");
   const headline=hero.querySelector<HTMLElement>(".constellation");
@@ -49,3 +45,5 @@ if ((matchMedia("(display-mode: standalone)").matches || (navigator as Navigator
   });
   observer.observe(el(".sculpture"));
 }
+
+startGallery();
