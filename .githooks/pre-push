@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+while read -r local_ref new remote_ref old
+do
+  case "$remote_ref" in
+    refs/heads/beta|refs/heads/main)
+      if [ "$(git config --get paperwall.promote || true)" != "${remote_ref#refs/heads/}" ]; then
+        echo "Use npm run promote after manual acceptance." >&2
+        exit 1
+      fi ;;
+    refs/heads/feature/multiuser-preview|refs/heads/release/accepted-login-20261209)
+      echo "Local history contains private operations notes." >&2
+      exit 1 ;;
+  esac
+  case "$new" in
+    0000000000000000000000000000000000000000) continue ;;
+  esac
+  # Also check earlier commits, including paths subsequently removed.
+  if git -c core.quotePath=false rev-list --objects "$new" |
+    grep -E '^[a-f0-9]+ (PROJECT_STATE\.md|deploy/(backup-plan|ses-send-only-policy|cos-backup-writer-policy.template)\.json|(.*/)?(local-secrets|ses-credentials)\.json|(.*/)?\.env[^/]*|.*\.(pem|pfx|key|p12|jks|keystore|dump|sqlite|apk|exe))$' >/dev/null; then
+    echo "Blocked: private files or local history in outgoing commits." >&2
+    exit 1
+  fi
+done

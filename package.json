@@ -6,6 +6,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "check:release": "node scripts/check-release.mjs",
+    "promote": "node scripts/promote.mjs",
     "build:official": "vite build --config vite.official.config.ts",
     "preview:official": "node scripts/preview-official.mjs",
     "install:ci": "node scripts/install-ci.mjs",

@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {spawnSync} from "node:child_process";
 const root=resolve(import.meta.dirname,"..");process.chdir(root);
 const community=process.argv.includes("--community");
-const version=community?"0.2.3":"0.2.0";
+const version=community?JSON.parse(readFileSync("src-tauri/tauri.beta-cloud.conf.json","utf8")).version:"0.2.0";
 const stamp=new Date().toISOString().replace(/[:.]/g,"-"),base=resolve("outputs/beta-cloud-candidates",stamp),candidate=resolve(base,"release");mkdirSync(candidate,{recursive:true});
 const run=(cmd,args,opts={})=>{const r=spawnSync(cmd,args,{cwd:root,encoding:"utf8",windowsHide:true,...opts});if(r.error||r.status!==0)throw Error(`Command failed ${cmd}: ${r.error?.message||r.stderr?.slice(-1500)||r.stdout?.slice(-1500)}`);return r;};
 run(process.execPath,["node_modules/vite/bin/vite.js","build","--config","vite.accounts.config.ts","--outDir",resolve(base,"public-build")],{env:{...process.env,VITE_PAPER_BETA_VERSION:version}});

@@ -1,4 +1,22 @@
-# 纸上 · 我的事项墙
+# 纸上 paperwall
+
+[官网与安装包](https://zhishangwall.cn/) · [内测网页版](https://beta.zhishangwall.cn/) · [版本管理](docs/public/releases.md)
+
+将想法和任务贴到可以缩放、拖动的纸墙上。支持离线编辑、跨设备同步、分区、专注与归档。
+
+目前开放 Windows、Android 和网页版 Beta。官网已上线，独立的正式客户端尚未发布。旧个人服务已经停用。
+
+| 分支 | 用途 |
+| --- | --- |
+| `develop` | 日常开发、本地验证 |
+| `beta` | 经人工验收的内测候选 |
+| `main` | 官网及正式发布基线，正式客户端以稳定标签为准 |
+
+使用 Node.js 24，运行 `npm ci` 和 `npm run check:release`。Windows 本地内测使用 `npm run dev:beta`。官网独立预览使用 `npm run build:official` 和 `npm run preview:official`，下载文件另行准备。
+
+## 早期共享墙原型（历史资料）
+
+以下说明仅供维护早期原型参考。当前内测使用独立账号，私有数据请勿接入无账号的共享服务。
 
 个人事项墙：近期待办、可拖动流程纸、阶段完成与归档、纸页局部弯折。手机和电脑共享一面墙，当前无账号与登录验证。
 

@@ -10,6 +10,9 @@ const kinds=[...((process.argv.includes("--windows")||process.argv.includes("--a
 if(!kinds.length)throw Error("Choose --windows, --android, or --all.");
 const parent=resolve(process.env.LOCALAPPDATA,"PaperWall/development-tools/client-sources");
 const git=spawnSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8",windowsHide:true});
+const status=spawnSync("git",["status","--porcelain"],{cwd:root,encoding:"utf8",windowsHide:true});
+const dirty=git.status!==0||status.status!==0||!!status.stdout.trim();
+if(process.argv.includes("--cloud")&&dirty)throw Error("Commit changes before building a cloud Beta. Use local Beta for experiments.");
 const cloud=process.argv.includes("--cloud"),channel=cloud?"beta-cloud":"beta",flag=cloud?"--beta-cloud":"--beta";
 const stamp=new Date().toISOString().replace(/[:.]/g,"-");
 async function build(kind){
@@ -27,7 +30,7 @@ async function build(kind){
   for(const d of ["app","lib","accounts-web","public","scripts","src-tauri"])copy(resolve(root,d),resolve(snapshot,d));
   for(const f of ["package.json","package-lock.json","vite.native.config.ts","tsconfig.json","portable-env.d.ts"]){copyFileSync(resolve(root,f),resolve(snapshot,f));hashes[f]=createHash("sha256").update(readFileSync(resolve(root,f))).digest("hex");}
   symlinkSync(resolve(root,"node_modules"),resolve(snapshot,"node_modules"),"junction");
-  const manifest={createdAt:new Date().toISOString(),snapshot,sourceCommit:git.stdout?.trim(),channel,applicationId:cloud?"cn.zhishangwall.paper.beta.cloud":"cn.zhishangwall.paper.beta",apiOrigin:cloud?"https://beta.zhishangwall.cn":"http://127.0.0.1:5190",containsUserData:false,hashes};
+  const manifest={createdAt:new Date().toISOString(),snapshot,sourceCommit:git.stdout?.trim(),sourceHasUncommittedChanges:dirty,channel,applicationId:cloud?"cn.zhishangwall.paper.beta.cloud":"cn.zhishangwall.paper.beta",apiOrigin:cloud?"https://beta.zhishangwall.cn":"http://127.0.0.1:5190",containsUserData:false,hashes};
   writeFileSync(resolve(snapshot,"source-manifest.json"),JSON.stringify(manifest,null,2)+"\n");
   console.log(`${kind} private Beta source snapshot: ${snapshot}; ${Object.keys(hashes).length} files.`);
   async function run(script,args){const code=await new Promise((done,reject)=>{const child=spawn(process.execPath,[resolve(snapshot,"scripts",script),...args],{cwd:snapshot,stdio:"inherit",windowsHide:true,env:{...process.env,VITE_PAPER_BETA_VERSION:JSON.parse(readFileSync(resolve(snapshot,"src-tauri","tauri."+channel+".conf.json"),"utf8")).version}});child.on("error",reject);child.on("exit",done);});if(code!==0)throw Error(`${kind} ${script}: exit ${code}; retained ${snapshot}`);}
@@ -37,7 +40,7 @@ async function build(kind){
   mkdirSync(dest,{recursive:true});for(const f of readdirSync(from,{withFileTypes:true}))if(f.isFile())copyFileSync(resolve(from,f.name),resolve(dest,f.name));
   copyFileSync(resolve(snapshot,"source-manifest.json"),resolve(dest,"source-manifest.json"));
   const reportFile=resolve(dest,"build-report.json"),report=JSON.parse(readFileSync(reportFile,"utf8"));
-  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=true;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope=cloud?"Feedback cloud Beta candidate; registration controlled by server; manual device acceptance pending":"Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
+  report.installer=resolve(dest,relative(from,report.installer));report.sourceCommit=manifest.sourceCommit;report.sourceHasUncommittedChanges=manifest.sourceHasUncommittedChanges;report.sourceManifest=resolve(dest,"source-manifest.json");report.applicationId=manifest.applicationId;report.scope=cloud?"Feedback cloud Beta candidate; registration controlled by server; manual device acceptance pending":"Local-only Beta development candidate; not a shared Internet service; manual device acceptance pending";
   writeFileSync(reportFile,JSON.stringify(report,null,2)+"\n");console.log(`Collected ${kind} Beta candidate: ${report.installer}`);
 }
 const results=await Promise.allSettled(kinds.map(build));for(const result of results)if(result.status==="rejected")console.error(result.reason);if(results.some(r=>r.status==="rejected"))process.exitCode=1;
